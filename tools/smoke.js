@@ -36,6 +36,7 @@ function handleApi(method, url, body){
   const b = body ? JSON.parse(body) : null;
   // a repository that does not exist, or that the token cannot see: GitHub answers 404 to everything about it
   if (/^\/repos\/me\/missing/.test(u.pathname)) return api({ message: 'Not Found' }, 404);
+  if (p === '/gists' && method === 'POST' && global.__gistDenied) return api({ message: 'Resource not accessible by personal access token' }, 403);
   if (p === '/gists' && method === 'POST'){
     // a fresh gist: its raw address answers only after a moment (or never, when the test says so)
     const id = require('crypto').randomBytes(16).toString('hex'), content = Object.values(b.files)[0].content;
@@ -1372,6 +1373,27 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('گوشی: لینک اشتراک پنل را می بندد و متن همان‌جا دیده می شود', nbu.state().open === false && /متن روی گوشی/.test(doc.getElementById('input').value), [nbu.state().open]);
     Object.defineProperty(win, 'innerWidth', { value: w0, configurable: true, writable: true });
     win.dispatchEvent(new win.Event('resize')); await sleep(30);
+  }
+  { // the token of its own for sharing is folded away unless needed; a failed test with the repository's token unfolds it
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    const cfg0 = Object.assign({}, nbu.cfg());
+    nbu.cfg({ gistToken: '' }); nbu.state().gistNeedsOwn = false;
+    const openShares = async () => { for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10); doc.body.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'KeyG', key: 'G', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); await sleep(60); };
+    await openShares();
+    ok('پیش‌فرض: کادر توکن جدا پنهان، خط «همان توکن مخزن» پیدا', doc.getElementById('nbGistOwnBox').hidden && !doc.getElementById('nbGistSameLine').hidden);
+    doc.querySelector('[data-nb-cfg="gistown"]').click(); await sleep(20);
+    ok('«توکن جدا برای اشتراک…» کادر را باز می کند', !doc.getElementById('nbGistOwnBox').hidden);
+    await openShares();
+    global.__gistDenied = true;
+    doc.querySelector('[data-nb-cfg="gisttest"]').click();
+    await until(() => /nb-warn|اوکی/.test(doc.getElementById('nbGistTestOut').innerHTML), 3000);
+    global.__gistDenied = false;
+    ok('آزمایش با توکن مخزن بی‌Gists: کادر خودش باز می شود و علت را می گوید', !doc.getElementById('nbGistOwnBox').hidden && /سازمان/.test(doc.getElementById('nbGistTestOut').textContent), doc.getElementById('nbGistTestOut').textContent);
+    nbu.state().gistNeedsOwn = false;
+    nbu.cfg({ provider: 'gitlab' }); await openShares();
+    ok('روی GitLab کادر توکن جدا از اول باز است', !doc.getElementById('nbGistOwnBox').hidden && /GitLab/.test(doc.getElementById('nbGistOwnBox').textContent));
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    nbu.cfg({ provider: cfg0.provider || 'github', gistToken: cfg0.gistToken || '' });
   }
   console.log(`\n${fail === 0 ? 'ALL GOOD' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
   win.close();

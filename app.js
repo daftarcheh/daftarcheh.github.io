@@ -12414,6 +12414,7 @@ function nbCommitMessage(list){
       if (what === 'hardrefresh'){ nbHardRefresh(); return; }
       if (what === 'forget'){ NB.pass = ''; nbDrawSettings(); toast('گذرواژهٔ یادداشت های رمزدار از حافظه پاک شد', 'lock'); return; }
       if (what === 'gisttest'){ nbGistTest(); return; }
+      if (what === 'gistown'){ nbGistShowOwn(true); return; }
       if (what === 'test'){
         nbSettingsApply();
         $('nbTestOut').textContent = 'در حال آزمایش…';
@@ -16602,12 +16603,19 @@ function nbCommitMessage(list){
       });
     }, function(e){ toast((e && e.message) || 'فهرست اشتراک‌ها خوانده نشد', 'x'); return 0; });
   }
+  /** A token of its own for sharing is needed only now and then: notes on GitLab (gists are GitHub's), a notebook
+      repository owned by an organisation (such a token cannot hold the account's Gists permission), or a repository
+      token that a test showed has no Gists. Otherwise the notebook's token shares too and the field stays folded away. */
+  function nbGistOwnNeeded(){ return !!C.gistToken || (C.provider || 'github') !== 'github' || !!NB.gistNeedsOwn; }
   function nbSharesSectionHtml(){
-    // the token first: without it there is nothing below to list or make
+    var gl = (C.provider || 'github') !== 'github', own = nbGistOwnNeeded();
     return '<h5>توکن برای اشتراک</h5>'
-      + '<div class="nb-field"><label>توکن گیت هاب با دسترسی Gists (اختیاری)</label><input class="nb-input" id="nbGistToken" dir="ltr" type="password" autocomplete="off" placeholder="'
-      + ((C.provider || 'github') === 'github' ? 'خالی = همان توکن مخزن' : 'github_pat_…') + '" value="' + escapeHtml(C.gistToken || '') + '">'
-      + '<small class="nb-mini-text">در <a href="' + escapeHtml(nbGithubTokenUrl('gist')) + '" data-nb-toklink="gist" target="_blank" rel="noopener">گیت هاب</a> (فرم از قبل پر است)، Account permissions › Gists › Read and write.</small></div>'
+      + '<p class="nb-mini-text" id="nbGistSameLine"' + (own ? ' hidden' : '') + '>اشتراک با همان توکن مخزن انجام می‌شود. '
+      + '<button type="button" class="hm-link" data-nb-cfg="gistown">توکن جدا برای اشتراک…</button></p>'
+      + '<div class="nb-field" id="nbGistOwnBox"' + (own ? '' : ' hidden') + '><label>توکن گیت هاب با دسترسی Gists</label><input class="nb-input" id="nbGistToken" dir="ltr" type="password" autocomplete="off" placeholder="'
+      + (gl ? 'github_pat_…' : 'خالی = همان توکن مخزن') + '" value="' + escapeHtml(C.gistToken || '') + '">'
+      + '<small class="nb-mini-text">' + (gl ? 'یادداشت‌ها روی GitLab است و اشتراک با گیستِ گیت‌هاب است، پس یک توکن گیت‌هاب جدا لازم است. ' : '')
+      + 'در <a href="' + escapeHtml(nbGithubTokenUrl('gist')) + '" data-nb-toklink="gist" target="_blank" rel="noopener">گیت هاب</a> (فرم از قبل پر است)، Account permissions › Gists › Read and write.</small></div>'
       + '<div class="nb-actions"><button class="btn-primary sm" type="button" data-nb-cfg="gisttest">آزمایش اتصال</button></div>'
       + '<p class="nb-hint" id="nbGistTestOut"></p>'
       + nbSw('nbShareAuto', C.shareAuto !== false, 'به‌روز کردن خودکار اشتراک‌ها', 'با هر ارسال یادداشت به مخزن، اشتراک‌های «باز» و «کلید در لینک» همان یادداشت هم به‌روز می‌شوند — لینک همان می‌ماند. رمزدار نه؛ گذرواژه جایی نگه داشته نمی‌شود.')
@@ -16615,12 +16623,22 @@ function nbCommitMessage(list){
       + '<div class="nb-actions nb-share-all"><button type="button" class="btn-soft sm" data-nb-share-all>' + icon('trash') + 'برداشتن همهٔ اشتراک‌ها…</button></div>'
       + '<div id="nbShareList"><p class="nb-mini-text">در حال خواندن…</p></div>';
   }
+  /** Unfolds the field for a token of its own. */
+  function nbGistShowOwn(focus){
+    if ($('nbGistOwnBox')) $('nbGistOwnBox').hidden = false;
+    if ($('nbGistSameLine')) $('nbGistSameLine').hidden = true;
+    if (focus && $('nbGistToken')) $('nbGistToken').focus();
+  }
   /** «آزمایش اتصال» for sharing: a tiny secret gist is made and deleted at once — the only sure test of «Gists: write». */
   function nbGistTest(){
     nbSettingsApply();
     var out = $('nbGistTestOut');
     if (!out) return Promise.resolve(false);
-    if (!nbShareToken()){ out.innerHTML = '<span class="nb-warn">توکنی نیست — توکن گیست را بالا بگذار' + ((C.provider || 'github') === 'github' ? '، یا توکن مخزن را در «اتصال»' : '') + '.</span>'; return Promise.resolve(false); }
+    if (!nbShareToken()){
+      nbGistShowOwn(true);
+      out.innerHTML = '<span class="nb-warn">توکنی نیست — ' + ((C.provider || 'github') === 'github' ? 'توکن مخزن را در «اتصال» بگذار، یا یک توکن جدا برای اشتراک.' : 'یک توکن گیت‌هاب با دسترسی Gists بگذار.') + '</span>';
+      return Promise.resolve(false);
+    }
     out.textContent = 'در حال آزمایش…';
     var which = C.gistToken ? 'توکن اشتراک' : 'توکن مخزن';
     return nbGistApi('POST', '/gists', { description: 'daftarcheh token test', public: false, files: { 'daftarcheh-token-test.txt': { content: 'test' } } })
@@ -16631,7 +16649,14 @@ function nbCommitMessage(list){
         out.innerHTML = 'اوکی — ' + which + ' می‌تواند گیست بسازد و پاک کند' + (g && g.owner && g.owner.login ? ' (حساب <b dir="ltr">' + escapeHtml(g.owner.login) + '</b>)' : '') + '.';
         return true;
       }, function(e){
-        out.innerHTML = '<span class="nb-warn">' + escapeHtml(which + ': ' + ((e && e.message) || 'خطا')) + '</span>';
+        var noGists = !C.gistToken && e && (e.status === 403 || e.status === 404);
+        if (noGists){
+          // the repository's token cannot make gists: most often its owner is an organisation, which has no Gists permission
+          NB.gistNeedsOwn = true;
+          nbGistShowOwn(true);
+          out.innerHTML = '<span class="nb-warn">توکن مخزن دسترسی Gists ندارد. اگر مخزن یادداشت‌ها مال یک سازمان است، توکنش اصلاً نمی‌تواند Gists بگیرد؛ '
+            + 'یک توکن جدا با Gists در کادر بالا بگذار. اگر مال حساب خودت است، در گیت‌هاب به همان توکن Account permissions › Gists › Read and write بده.</span>';
+        } else out.innerHTML = '<span class="nb-warn">' + escapeHtml(which + ': ' + ((e && e.message) || 'خطا')) + '</span>';
         return false;
       });
   }
