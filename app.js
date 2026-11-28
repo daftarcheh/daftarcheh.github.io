@@ -4700,10 +4700,11 @@ if (typeof document !== 'undefined'){
   var quotaWarned = false;
   function saveState(){
     clearTimeout(saveTimer);
+    syncAddress();
     try {
       localStorage.setItem('mz2-state', JSON.stringify({
         text: currentTab() && currentTab().secret ? '' : ta.value, times: optTimes.checked, cronTz: state.cronTz, pasteTab: optPasteTab.checked, activeTab: activeTab,
-        tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.id === activeTab || t.secret ? '' : t.text, fmt: t.id === activeTab ? state.fmt : t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined }; }),
+        tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.id === activeTab || t.secret ? '' : t.text, fmt: t.id === activeTab ? state.fmt : t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined }; }),
         jsonView: state.jsonView, outline: state.outline, outlineFold: state.outlineFold, outlineW: state.outlineW, faRules: state.faRules, norm: optNorm.checked, bdi: optBdi.checked, articleOn: !!(optArticle && optArticle.checked), sync: optSync.checked, pdf: state.pdf,
         fmt: state.fmt, view: state.view, split: state.split, size: state.size, width: state.width, accent: state.accent, ltr: state.ltr, read: state.read
       }));
@@ -4711,7 +4712,7 @@ if (typeof document !== 'undefined'){
     } catch(e){
       // too much for browser storage: every tab goes to IndexedDB, browser storage keeps the current one and a note to look there
       syncActiveTab();
-      var full = { activeTab: activeTab, at: Date.now(), tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.secret ? '' : t.text, fmt: t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined }; }) };
+      var full = { activeTab: activeTab, at: Date.now(), tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.secret ? '' : t.text, fmt: t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined }; }) };
       idbSet('tabs', full).then(function(ok){
         if (!ok && !quotaWarned && tabs.length > 1){
           quotaWarned = true;
@@ -5324,26 +5325,31 @@ if (typeof document !== 'undefined'){
       copyToClipboard('', url).then(function(ok){ toast(ok ? 'لینک اشتراک کپی شد' + tooLong : 'کپی لینک ممکن نشد', ok ? 'link' : 'x'); });
     }, function(){ toast('ساخت لینک ممکن نشد', 'x'); });
   }
-  /** Opens a shared link: the text replaces the current one (which stays in undo and in recent texts). */
-  function readShareHash(){
-    var m = location.hash.match(/^#([zt])=([A-Za-z0-9_-]+)$/);
+  /** Opens a shared link: the text replaces the current one (which stays in undo and in recent texts). The link is
+      the address bar's (at start, or typed there), or `hash` when it was handed over (Ctrl+K, a paste). */
+  function readShareHash(hash){
+    var m = (hash || location.hash).match(/^#([zt])=([A-Za-z0-9_-]+)$/);
     if (!m) return;
+    var failed = function(msg){ toast(msg, 'x'); if (!hash) addressOpened(false); };
+    if (!hash) addressReading();
     var bytes;
-    try { bytes = bytesFromB64url(m[2]); } catch(e){ toast('لینک اشتراک خراب است', 'x'); return; }
+    try { bytes = bytesFromB64url(m[2]); } catch(e){ failed('لینک اشتراک خراب است'); return; }
     var data = m[1] === 'z'
       ? (window.DecompressionStream ? throughStream(bytes, new DecompressionStream('deflate-raw')) : Promise.reject(new Error('unsupported')))
       : Promise.resolve(bytes);
     data.then(function(b){
       var d = JSON.parse(new TextDecoder().decode(b));
-      history.replaceState(null, '', location.pathname + location.search);
-      if (typeof d.t !== 'string') throw new Error('empty');
+      if (typeof d.t !== 'string' || !d.t.trim()) throw new Error('empty');
       receiveText(d.t, d.f && (d.f === 'auto' || FMT_LABELS[d.f]) ? d.f : null, 'متن از لینک اشتراک باز شد');
+      var t = currentTab();
+      if (t && !t.nb && !t.src) t.inlineHash = m[1] + '=' + m[2];     // a gist's tab with the same text keeps its own link
+      addressOpened(true);
       if (window.nbPhoneShowPage) window.nbPhoneShowPage();
       setView('preview');
       saveState();
       // p: a link made for presenting opens straight into the slides
       if (d.p){ render(); openDeck(); }
-    }).catch(function(){ toast('لینک اشتراک خراب یا ناقص است', 'x'); });
+    }).catch(function(){ failed('لینک اشتراک خراب یا ناقص است'); });
   }
 
   /* --- conversions --- */
@@ -5899,6 +5905,41 @@ if (typeof document !== 'undefined'){
 
   /* --- tabs: several texts side by side; each keeps its own format and undo history --- */
   var tabs = [], activeTab = null, closedTabs = [], TAB_MAX = 20;
+  /* --- the address bar: the link of the tab in front (#g=… of a gist share, #z=/#t= of an inline one), nothing for other
+     tabs; replaced in place, never a new history entry. A link the page opened with stays until its text is open, and
+     after a failed try until another tab comes to the front, so a reload simply tries again. --- */
+  var ADDRESS_LINK = /^#(g=(?:[A-Za-z0-9-]{1,39}\/)?[0-9a-f]{20,40}(?:\.[A-Za-z0-9_-]+)?|[zt]=[A-Za-z0-9_-]+)$/;
+  var addressAtStart = location.hash;                     // only a link the page opened with is read at start, never the one drawn in since
+  var addressHold = ADDRESS_LINK.test(location.hash);     // true at start with a link; while one is read or after it failed, the tab then in front
+  function tabAddress(t){ return t && t.src ? '#' + t.src : t && t.inlineHash ? '#' + t.inlineHash : ''; }
+  function syncAddress(){
+    if (addressHold === undefined || addressHold === true || (addressHold && addressHold === activeTab)) return;
+    addressHold = false;
+    var want = tabAddress(currentTab());
+    if (location.hash === want) return;
+    try { history.replaceState(history.state, '', location.pathname + location.search + want); } catch(e){}
+  }
+  /** The address bar's link is being read: it stays while that tab is in front (a tab the read opens takes it over). */
+  function addressReading(){ addressHold = activeTab; }
+  /** The link the page opened with (or one typed into the address bar) is done: open, or failed. */
+  function addressOpened(ok){ addressHold = ok ? false : activeTab; syncAddress(); }
+  /** A reload, or back/forward into the page, with a link a tab already holds: that tab comes to the front, with no
+      second fetch — and no copy beside a tab that was edited since. Opening the link afresh still fetches the newest. */
+  function addressReopened(){
+    var h = location.hash, nav;
+    try { nav = performance.getEntriesByType('navigation')[0]; } catch(e){}
+    if (!ADDRESS_LINK.test(h) || h !== addressAtStart || !nav || (nav.type !== 'reload' && nav.type !== 'back_forward')) return false;
+    var t = tabs.filter(function(x){ return tabAddress(x) === h; })[0];
+    if (!t) return false;
+    if (t.id !== activeTab){ switchTab(t.id); drawTabs(); }
+    addressOpened(true);
+    return true;
+  }
+  /** A change of the address to the link of the tab already in front (a back step that landed on an older entry) is no news. */
+  function addressShowing(){ return !!location.hash && location.hash === tabAddress(currentTab()); }
+  /** At start: the link the page opened with, unless a reload found it in a tab already. */
+  function addressStartLink(){ return ADDRESS_LINK.test(addressAtStart) && location.hash === addressAtStart && !addressReopened(); }
+  window.mizkarAddress = { sync: syncAddress, want: function(){ return tabAddress(currentTab()); }, held: function(){ return addressHold; } };
   function tabId(){ return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function currentTab(){ return tabs.filter(function(t){ return t.id === activeTab; })[0]; }
   function syncActiveTab(){
@@ -5916,6 +5957,7 @@ if (typeof document !== 'undefined'){
     return text.trim() ? textTitle(text) : 'تب خالی';
   }
   function drawTabs(){
+    syncAddress();
     if (tabRenaming || (tabDrag && tabDrag.on)) return; // redrawing would throw away the name being typed, or the tab being dragged
     $('tabsList').innerHTML = tabs.map(function(t){
       var text = t.id === activeTab ? ta.value : t.text;
@@ -7767,7 +7809,7 @@ if (typeof document !== 'undefined'){
       toast(ok ? 'کل متن کپی شد — ' + faNum(text.split('\n').length) + ' خط' : 'کپی نشد', ok ? 'copy' : 'x');
     });
   });
-  window.addEventListener('hashchange', readShareHash);
+  window.addEventListener('hashchange', function(){ if (!addressShowing()) readShareHash(); });
 
   /* --- installable app + offline cache (only when served over http/https; a local file is already offline) --- */
   var installPrompt = null;
@@ -13392,7 +13434,7 @@ function nbCommitMessage(list){
   function nbCheckLaunch(){
     var m = /[?&]new=(clip|blank)\b/.exec(location.search);
     if (!m) return;
-    history.replaceState(null, '', location.pathname + location.hash);
+    history.replaceState(history.state, '', location.pathname + location.hash);
     nbPhoneLeavePanel();
     if (m[1] === 'blank'){ window.mizkarTemp.blank(); return; }
     var go = function(){ window.mizkarTemp.clip(); };
@@ -14044,7 +14086,7 @@ function nbCommitMessage(list){
   }
   /** The note in its own browser tab (side by side on a big screen). */
   function nbOpenInNewTab(path){
-    var url = location.pathname + '?note=' + encodeURIComponent(path) + location.hash;
+    var url = location.pathname + '?note=' + encodeURIComponent(path);   // not the address's share link: that is this tab's
     var w = window.open(url, '_blank');
     if (!w) toast('مرورگر پنجرهٔ تازه را نبست — اجازه بده', 'x');
   }
@@ -14980,7 +15022,7 @@ function nbCommitMessage(list){
   }
   /** A dialog, menu, palette or the slides is in front: single keys belong to it. */
   function nbLayerOpen(){ return !!nbLayerTop(true); }
-  var nbBack = { entry: false, ignore: false, timer: 0 };
+  var nbBack = { entry: false, ignore: false, timer: 0, hash: '' };
   function nbBackOn(){ return innerWidth < 1100; }               // phones and tablets have a Back button (or gesture)
   function nbPanelIsLayer(){ return NB.open && innerWidth < 1100; }
   function nbEditingLayer(){
@@ -14993,7 +15035,7 @@ function nbCommitMessage(list){
     nbBack.timer = setTimeout(function(){
       if (!nbBackOn()) return;
       var open = nbSomethingOpen();
-      if (open && !nbBack.entry){ try { history.pushState({ nbLayer: 1 }, ''); nbBack.entry = true; } catch(e){} }
+      if (open && !nbBack.entry){ try { nbBack.hash = location.hash; history.pushState({ nbLayer: 1 }, ''); nbBack.entry = true; } catch(e){} }
       else if (!open && nbBack.entry){ nbBack.entry = false; nbBack.ignore = true; try { history.back(); } catch(e){ nbBack.ignore = false; } }
     }, 0);
   }
@@ -15031,9 +15073,10 @@ function nbCommitMessage(list){
     nbTabHistStep(e.key === 'ArrowLeft' ? -1 : 1);
   });
   addEventListener('popstate', function(){
-    if (nbBack.ignore){ nbBack.ignore = false; return; }      // our own step back after a layer closed itself
+    if (nbBack.ignore){ nbBack.ignore = false; syncAddress(); return; }   // our own step back after a layer closed itself
     if (!nbBack.entry) return;
     nbBack.entry = false;
+    if (location.hash === nbBack.hash) syncAddress();
     nbCloseTopLayer();
     nbBackSync();                                            // something is still open: the next back closes that
   });
@@ -16891,6 +16934,7 @@ function nbCommitMessage(list){
     var m = /^#g=(?:([A-Za-z0-9-]{1,39})\/)?([0-9a-f]{20,40})(?:\.([A-Za-z0-9_-]+))?$/.exec(hash || location.hash);
     if (!m) return Promise.resolve(false);
     var id = m[2], key = m[3];
+    if (!hash) addressReading();
     // a link without an owner: my own share remembers it, otherwise the site's own account is the guess
     var mine = (nbShareReg || []).filter(function(r){ return r && r.id === id && r.owner; })[0];
     var hostOwner = (/^([A-Za-z0-9-]+)\.github\.io$/i.exec(location.hostname) || [])[1] || '';
@@ -16920,10 +16964,10 @@ function nbCommitMessage(list){
       if (/\.mizkar$/.test(name) || /^---\s*\nmizkar-enc:/.test(text)) return nbShareOpenCipher(text, key).then(function(x){ return x && Object.assign(x, { cipher: true }); });
       var h1 = /^#\s+(.+)$/m.exec(text);
       return { title: name ? name.replace(/\.md$/, '') : (h1 ? h1[1].trim() : ''), text: text, viaRaw: !!got.raw };
-    }).then(apply).catch(function(e){ toast(e.message || 'لینک اشتراک خوانده نشد', 'x'); return false; });
+    }).then(apply).catch(function(e){ toast(e.message || 'لینک اشتراک خوانده نشد', 'x'); return false; })
+      .then(function(ok){ if (ok || !hash) addressOpened(!!ok); return ok; });
     function apply(d){
       if (!d) return false;
-      if (!hash) history.replaceState(null, '', location.pathname + location.search);   // opened: the link has done its job
       var src = 'g=' + (m[1] ? m[1] + '/' : '') + id + (key ? '.' + key : '');
       var mine = tabs.filter(function(t){ return t.src && nbShareSrcId(t.src) === id; })[0];
       var now = nbSrcText(d.text);
@@ -16970,7 +17014,7 @@ function nbCommitMessage(list){
       } else {
         receiveText(d.text, 'markdown', 'متن اشتراکی باز شد' + (d.title ? ': ' + d.title : ''));
         var t = currentTab();
-        if (t && !t.nb){ t.src = src; t.srcSum = nbHash16(now); drawTabs(); }
+        if (t && !t.nb){ t.src = src; t.srcSum = nbHash16(now); delete t.inlineHash; drawTabs(); }
       }
       // my own key link opened in full on this device: its key is learnt, so «بروزرسانی» works here too
       if (key) nbShareLoadReg().then(function(){
@@ -17005,8 +17049,7 @@ function nbCommitMessage(list){
     if (!m) return false;
     var frag = '#' + m[1];
     if (frag.indexOf('#g=') === 0){ nbReadGistHash(frag); return true; }
-    history.replaceState(null, '', location.pathname + location.search + frag);
-    readShareHash();
+    readShareHash(frag);
     return true;
   }
   /** «باز کردن لینک اشتراک»: asks for the link, and fills it in by itself when one is already on the clipboard. */
@@ -17044,8 +17087,8 @@ function nbCommitMessage(list){
       })(false);
     });
   }
-  addEventListener('hashchange', function(){ nbReadGistHash(); });
-  setTimeout(function(){ nbReadGistHash(); }, 0);
+  addEventListener('hashchange', function(){ if (!addressShowing()) nbReadGistHash(); });
+  setTimeout(function(){ if (addressStartLink()) nbReadGistHash(); }, 0);
   setTimeout(nbCheckLaunch, 300);
   setTimeout(function(){ if (NB.loaded) nbShareExpire(); }, 8000);
   /* === /SHARE === */
@@ -17886,14 +17929,14 @@ function nbCommitMessage(list){
     if (typeof s.times === 'boolean') optTimes.checked = s.times;
     if (s.cronTz === 0 || s.cronTz === 210) state.cronTz = s.cronTz;
     if (Array.isArray(s.tabs) && s.tabs.length){
-      tabs = s.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: typeof t.name === 'string' ? t.name.slice(0, TAB_NAME_MAX) : '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: typeof t.nb === 'string' ? t.nb : undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, undo: [], redo: [] }; });
+      tabs = s.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: typeof t.name === 'string' ? t.name.slice(0, TAB_NAME_MAX) : '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: typeof t.nb === 'string' ? t.nb : undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, undo: [], redo: [] }; });
     }
     if (!tabs.length) tabs = [{ id: tabId(), text: '', fmt: s.fmt || 'auto', undo: [], redo: [] }];
     // the tabs did not fit in browser storage last time: bring them back from IndexedDB
     if (s.tabsInIdb) idbGet('tabs').then(function(full){
       if (!full || full.at !== s.tabsInIdb || !Array.isArray(full.tabs) || full.tabs.length < 2) return;
       var cur = ta.value;
-      tabs = full.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: t.name || '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: t.nb || undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, undo: [], redo: [] }; });
+      tabs = full.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: t.name || '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: t.nb || undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, undo: [], redo: [] }; });
       activeTab = tabs.some(function(t){ return t.id === full.activeTab; }) ? full.activeTab : tabs[0].id;
       currentTab().text = cur; // what the editor shows now wins
       drawTabs();
@@ -17922,6 +17965,6 @@ function nbCommitMessage(list){
     setFormat(s.fmt && (s.fmt === 'auto' || FMT_LABELS[s.fmt]) ? s.fmt : 'auto');
  
     requestAnimationFrame(function(){ requestAnimationFrame(function(){ body.classList.remove('preload'); }); });
-    readShareHash();
+    if (addressStartLink()) readShareHash();
   })();
 }

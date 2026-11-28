@@ -109,11 +109,13 @@ function handleApi(method, url, body){
   return api({ message: 'fake GitHub: unhandled ' + method + ' ' + p }, 404);
 }
 
-const dom = new JSDOM(html, {
-  url: 'https://example.test/mizkar/',
+/** The app in a fresh page; `more(win)` adds to the stubs (the startup checks open a second page with a link). */
+const makeDom = (url, more) => new JSDOM(html, {
+  url,
   runScripts: 'dangerously',
   pretendToBeVisual: true,
   beforeParse(win){
+    if (more) more(win);
     win.__APP__ = () => win.eval(app);
     const db = new Map();
     win.indexedDB = {
@@ -173,6 +175,7 @@ const dom = new JSDOM(html, {
     Object.defineProperty(win, 'crypto', { value: require('crypto').webcrypto, configurable: true });
   }
 });
+const dom = makeDom('https://example.test/mizkar/');
 
 const win = dom.window, doc = win.document;
 let bootError = null;
@@ -1394,6 +1397,109 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('روی GitLab کادر توکن جدا از اول باز است', !doc.getElementById('nbGistOwnBox').hidden && /GitLab/.test(doc.getElementById('nbGistOwnBox').textContent));
     for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
     nbu.cfg({ provider: cfg0.provider || 'github', gistToken: cfg0.gistToken || '' });
+  }
+  { // the address bar shows the link of the tab in front, replaced in place
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    await sleep(60);
+    const activeId = () => doc.querySelector('#tabsList [aria-selected="true"]').dataset.tab;
+    const clickTab = async (id) => { doc.querySelector('#tabsList .tab[data-tab="' + id + '"]').click(); await sleep(40); };
+    const aid = 'aa11bb22cc33dd44ee55ff66aa77bb88';
+    rawGists.set(aid, '# نشانی\nمتنِ لینکِ نشانی\n');
+    const len0 = win.history.length;
+    await nbu.readGist('#g=me/' + aid); await sleep(40);
+    const linkTab = activeId();
+    ok('لینک گیست باز شد و نشانی همان لینک ماند', win.location.hash === '#g=me/' + aid, win.location.hash);
+    ok('بی ورودی تازه در تاریخچه', win.history.length === len0, [len0, win.history.length]);
+    win.mizkarTemp.blank(); await sleep(30);
+    const plainTab = activeId();
+    ok('(تب تازهٔ بی لینک)', plainTab !== linkTab);
+    ok('تب بی لینک: نشانی خالی', win.location.hash === '' && win.location.pathname === '/mizkar/', win.location.href);
+    await clickTab(linkTab);
+    ok('برگشت به تب لینک: نشانی برمی گردد', win.location.hash === '#g=me/' + aid, win.location.hash);
+    // a back step that closes a layer lands on the entry made when it opened, with the older link: no fetch, no switch
+    const w0 = win.innerWidth;
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true, writable: true });
+    win.dispatchEvent(new win.Event('resize')); await sleep(30);
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(30);
+    await sleep(60);
+    const nTabs = doc.querySelectorAll('#tabsList .tab').length;
+    rawGists.set(aid, '# نشانی\nنسخهٔ دوم\n');
+    doc.body.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'KeyG', key: 'G', altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await sleep(60);
+    ok('(لایه ورودی تاریخچه گرفت)', nbu.backEntry() === true);
+    await clickTab(plainTab);
+    ok('عوض شدن تب زیر لایه: نشانی خالی و state لایه سر جایش', win.location.hash === '' && win.history.state && win.history.state.nbLayer === 1, [win.location.hash, win.history.state]);
+    nbu.closeTopLayer(); await sleep(150);
+    ok('بستن لایه با برگشت: همان تب جلو می ماند، لینک کهنه دوباره باز نمی شود', activeId() === plainTab && win.location.hash === ''
+      && doc.querySelectorAll('#tabsList .tab').length === nTabs && !/نسخهٔ دوم/.test(doc.getElementById('input').value), [activeId(), win.location.hash]);
+    // a link typed into the address bar while a layer is open still opens (the back step of the layer is not taken for it)
+    doc.body.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'KeyG', key: 'G', altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await sleep(60);
+    const typed = Buffer.from(JSON.stringify({ t: '# تایپ شده\nلینکِ تایپ شده روی گوشی\n' }), 'utf8').toString('base64url');
+    win.location.hash = '#t=' + typed; await sleep(150);
+    ok('گوشی، لایهٔ باز: لینکِ تایپ شده در نشانی باز می شود', /لینکِ تایپ شده روی گوشی/.test(doc.getElementById('input').value) && win.location.hash === '#t=' + typed, win.location.hash.slice(0, 12));
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(30);
+    Object.defineProperty(win, 'innerWidth', { value: w0, configurable: true, writable: true });
+    win.dispatchEvent(new win.Event('resize')); await sleep(30);
+    // an inline link typed into the address bar
+    const inline = Buffer.from(JSON.stringify({ t: '# درون خطی\nمتنِ لینکِ درون خطی\n' }), 'utf8').toString('base64url');
+    win.location.hash = '#t=' + inline; await sleep(120);
+    const inlineTab = activeId();
+    ok('لینک درون خطی باز شد و نشانی ماند', /متنِ لینکِ درون خطی/.test(doc.getElementById('input').value) && win.location.hash === '#t=' + inline, win.location.hash.slice(0, 20));
+    await clickTab(linkTab);
+    ok('تب گیست: نشانی گیست', win.location.hash === '#g=me/' + aid);
+    await clickTab(inlineTab);
+    ok('تب درون خطی: نشانی درون خطی', win.location.hash === '#t=' + inline);
+    const st = JSON.parse(win.localStorage.getItem('mz2-state'));
+    ok('لینک درون خطی با تب ذخیره می شود', st.tabs.some((t) => t.id === inlineTab && t.inlineHash === 't=' + inline));
+    // a link that fails stays in the address bar (a reload tries again) until another tab comes to the front
+    const bad = '#g=me/0123456789abcdef0123456789abcdef';
+    win.mizkarTemp.blank(); await sleep(30);
+    const spare = activeId();
+    await clickTab(inlineTab);
+    const nBefore = doc.querySelectorAll('#tabsList .tab').length;
+    win.location.hash = bad; await sleep(200);
+    ok('لینک خراب: نشانی دست نمی خورد', win.location.hash === bad && doc.querySelectorAll('#tabsList .tab').length === nBefore, win.location.hash);
+    doc.querySelector('[data-tab-close="' + spare + '"]').click(); await sleep(40);
+    ok('…حتی وقتی تب دیگری بسته و تب ها دوباره کشیده می شوند', win.location.hash === bad && activeId() === inlineTab, [win.location.hash, activeId() === inlineTab]);
+    await clickTab(linkTab);
+    ok('…تا تب دیگری جلو بیاید', win.location.hash === '#g=me/' + aid);
+    // closing the link's tab: the address follows the tab that comes to the front
+    doc.querySelector('[data-tab-close="' + linkTab + '"]').click(); await sleep(40);
+    ok('بستن تب لینک: نشانی مال تبی است که جلو آمد', !doc.querySelector('[data-tab="' + linkTab + '"]') && win.location.hash !== '#g=me/' + aid && win.location.hash === win.mizkarAddress.want(), [activeId(), win.location.hash.slice(0, 12)]);
+    ok('«باز کردن در تب تازه» لینکِ این تب را با خود نمی برد', /'\?note=' \+ encodeURIComponent\(path\);/.test(app));
+  }
+  { // a page opened with a link: the link stays (the tab is restored before the link is read); a reload does not fetch again
+    const sid = 'cc11dd22ee33ff44aa55bb66cc77dd88';
+    rawGists.set(sid, '# شروع\nنسخهٔ یک\n');
+    const boot = async (url, more) => { const d = makeDom(url, more); await sleep(900); return d; };
+    const d2 = await boot('https://example.test/mizkar/#g=me/' + sid);
+    const w2 = d2.window;
+    ok('باز شدن صفحه با لینک: متن آمد و نشانی همان لینک است', /نسخهٔ یک/.test(w2.document.getElementById('input').value) && w2.location.hash === '#g=me/' + sid, w2.location.hash);
+    const saved = {};
+    for (let i = 0; i < w2.localStorage.length; i++){ const k = w2.localStorage.key(i); saved[k] = w2.localStorage.getItem(k); }
+    const n2 = w2.document.querySelectorAll('#tabsList .tab').length;
+    w2.close();
+    rawGists.set(sid, '# شروع\nنسخهٔ دو\n');
+    const restore = (type) => (w) => {
+      for (const k of Object.keys(saved)) w.localStorage.setItem(k, saved[k]);
+      w.performance.getEntriesByType = (t) => (t === 'navigation' ? [{ type }] : []);
+    };
+    const d3 = await boot('https://example.test/mizkar/#g=me/' + sid, restore('reload'));
+    const w3 = d3.window;
+    ok('بازخوانی صفحه: همان تب، بی خواندن دوباره و بی تب دوم', /نسخهٔ یک/.test(w3.document.getElementById('input').value) && w3.location.hash === '#g=me/' + sid
+      && w3.document.querySelectorAll('#tabsList .tab').length === n2, [w3.location.hash, w3.document.querySelectorAll('#tabsList .tab').length, n2]);
+    w3.close();
+    const d5 = await boot('https://example.test/mizkar/', restore('navigate'));
+    const w5 = d5.window;
+    ok('باز کردن صفحه بی لینک: تبِ لینکِ جلو دوباره خوانده نمی شود، فقط نشانی اش را نشان می دهد', /نسخهٔ یک/.test(w5.document.getElementById('input').value)
+      && w5.document.querySelectorAll('#tabsList .tab').length === n2 && w5.location.hash === '#g=me/' + sid, [w5.location.hash, w5.document.querySelectorAll('#tabsList .tab').length]);
+    w5.close();
+    const d4 = await boot('https://example.test/mizkar/#g=me/' + sid, restore('navigate'));
+    const w4 = d4.window;
+    ok('باز کردن تازهٔ همان لینک: نسخهٔ تازه در همان تب', /نسخهٔ دو/.test(w4.document.getElementById('input').value) && w4.document.querySelectorAll('#tabsList .tab').length === n2
+      && w4.location.hash === '#g=me/' + sid, w4.document.querySelectorAll('#tabsList .tab').length);
+    w4.close();
   }
   console.log(`\n${fail === 0 ? 'ALL GOOD' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
   win.close();
