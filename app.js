@@ -5338,6 +5338,7 @@ if (typeof document !== 'undefined'){
       history.replaceState(null, '', location.pathname + location.search);
       if (typeof d.t !== 'string') throw new Error('empty');
       receiveText(d.t, d.f && (d.f === 'auto' || FMT_LABELS[d.f]) ? d.f : null, 'متن از لینک اشتراک باز شد');
+      if (window.nbPhoneShowPage) window.nbPhoneShowPage();
       setView('preview');
       saveState();
       // p: a link made for presenting opens straight into the slides
@@ -10832,7 +10833,7 @@ function nbCommitMessage(list){
     var owner = (/^([A-Za-z0-9-]+)\//.exec(repo) || [])[1] || '';
     var q = kind === 'gist'
       ? { name: 'Daftarcheh shares', description: 'Daftarcheh: share notes as secret gists', expires_in: '365', gists: 'write' }
-      : { name: 'Daftarcheh ' + (repo || 'notes'), description: 'Daftarcheh notebook: read and write the notes', target_name: owner, expires_in: '365', contents: 'write' };
+      : { name: 'Daftarcheh ' + (repo || 'notes'), description: 'Daftarcheh notebook and shares', target_name: owner, expires_in: '365', contents: 'write', gists: 'write' };
     return 'https://github.com/settings/personal-access-tokens/new?' + Object.keys(q).filter(function(k){ return q[k]; }).map(function(k){
       return k + '=' + encodeURIComponent(q[k]);
     }).join('&');
@@ -12245,7 +12246,7 @@ function nbCommitMessage(list){
       + (NB.locked ? '<div class="nb-actions"><button class="btn-soft sm" type="button" data-nb-cfg="unlock">باز کردن قفل توکن</button></div>' : '')
       + '<ol class="nb-steps">' + (gl
         ? '<li>در گیت لب یک مخزن (حتی خالی) بساز.</li><li><a href="https://gitlab.com/-/user_settings/personal_access_tokens" target="_blank" rel="noopener">توکن تازه</a> با دسترسی <b dir="ltr">api</b> بساز.</li>'
-        : '<li>در گیت هاب یک مخزن خصوصی (حتی خالی) بساز.</li><li><a href="' + escapeHtml(nbGithubTokenUrl('repo')) + '" data-nb-toklink="repo" target="_blank" rel="noopener">توکن fine-grained</a> بساز: فرم از قبل پر است (اسم، صاحب مخزن، <b>Contents: Read and write</b>). در «Repository access» فقط همین مخزن را انتخاب کن و «Generate token» را بزن.</li>')
+        : '<li>در گیت هاب یک مخزن خصوصی (حتی خالی) بساز.</li><li><a href="' + escapeHtml(nbGithubTokenUrl('repo')) + '" data-nb-toklink="repo" target="_blank" rel="noopener">توکن fine-grained</a> بساز: فرم از قبل پر است (اسم، صاحب مخزن، <b>Contents</b> و <b>Gists</b>: Read and write؛ همین توکن برای اشتراک‌گذاری هم بس است). در «Repository access» فقط همین مخزن را انتخاب کن و «Generate token» را بزن.</li>')
       + '<li>مخزن و توکن را اینجا بگذار و «آزمایش اتصال» را بزن.</li></ol>'
       + '<div class="nb-actions"><button class="btn-primary sm" type="button" data-nb-cfg="test">آزمایش اتصال</button></div>'
       + '<p class="nb-hint" id="nbTestOut"></p>'
@@ -16952,9 +16953,17 @@ function nbCommitMessage(list){
         if (r && !r.key){ r.key = key; r.mode = 'key'; nbShareSaveReg(); }
       }).catch(function(){});
       setView('preview'); saveState();
+      nbPhoneShowPage();
       return true;
     }
   }
+  /** On a phone the notebook panel covers the page: a text that just arrived (share link, paste) must be in view. */
+  function nbPhoneShowPage(){
+    if (nbSize() === 'desk') return;
+    nbPhoneLeavePanel();
+    if (typeof nbShellSync === 'function') nbShellSync();
+  }
+  window.nbPhoneShowPage = nbPhoneShowPage;
   /** The text a share delivered, as the editor holds it (\n only, no trailing blank lines) — the base for «edited since?». */
   function nbSrcText(s){ return String(s || '').replace(/\r\n?/g, '\n').replace(/\s+$/, ''); }
   function nbShareSrcId(src){ return (/g=(?:[A-Za-z0-9-]+\/)?([0-9a-f]{20,40})/.exec(src || '') || [])[1] || ''; }

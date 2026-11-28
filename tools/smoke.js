@@ -1306,6 +1306,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     const u = new URL(url('repo')), g = new URL(url('gist'));
     ok('لینک توکن مخزن: صاحب مخزن، Contents نوشتن، اسم با اسم مخزن', u.pathname === '/settings/personal-access-tokens/new' && u.searchParams.get('target_name') === 'someone' && u.searchParams.get('contents') === 'write' && /my-notes/.test(u.searchParams.get('name')), url('repo'));
     ok('لینک توکن گیست: Gists نوشتن', g.searchParams.get('gists') === 'write' && !g.searchParams.get('contents'));
+    ok('لینک توکن مخزن دسترسی Gists را هم دارد (یک توکن برای یادداشت و اشتراک)', u.searchParams.get('gists') === 'write');
     ok('مخزنی که تازه در کادر نوشته شده حساب می شود', new URL(url('repo', 'other-org/x')).searchParams.get('target_name') === 'other-org');
   }
   { // a text from a share link: its link can be copied; saved into the notebook, refreshing asks where from
@@ -1357,6 +1358,20 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     await until(() => /اوکی|nb-warn/.test(doc.getElementById('nbGistTestOut').innerHTML), 3000);
     ok('آزمایش اتصال اشتراک: گیست ساخت و پاک کرد، و گفت اوکی', /اوکی/.test(doc.getElementById('nbGistTestOut').textContent) && gistsMeta.size === before, [doc.getElementById('nbGistTestOut').textContent, gistsMeta.size - before]);
     for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+  }
+  { // phone: a share link opened while the notebook panel covers the page lands in view, not hidden behind it
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    const w0 = win.innerWidth;
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true, writable: true });
+    win.dispatchEvent(new win.Event('resize')); await sleep(30);
+    nbu.sidebar(true); await sleep(30);
+    const shp = await nbu.shareCreate({ title: 'گوشی', text: '# گوشی\nمتن روی گوشی\n', path: '' }, 'key', '', 0);
+    await sleep(800);
+    ok('آماده: پنل دفترچه روی گوشی باز است', nbu.state().open === true);
+    await nbu.readGist('#g=me/' + shp.id + '.' + shp.key); await sleep(60);
+    ok('گوشی: لینک اشتراک پنل را می بندد و متن همان‌جا دیده می شود', nbu.state().open === false && /متن روی گوشی/.test(doc.getElementById('input').value), [nbu.state().open]);
+    Object.defineProperty(win, 'innerWidth', { value: w0, configurable: true, writable: true });
+    win.dispatchEvent(new win.Event('resize')); await sleep(30);
   }
   console.log(`\n${fail === 0 ? 'ALL GOOD' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
   win.close();
