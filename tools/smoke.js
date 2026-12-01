@@ -1530,6 +1530,53 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
     delete win.navigator.share; delete win.navigator.canShare;
   }
+  { // «فرستادن لینک در تلگرام»: Telegram's share page with the tab's link
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    const opened = [];
+    const open0 = win.open;
+    win.open = (u) => { opened.push(String(u)); return null; };
+    const tgLink = (u) => { const m = /^https:\/\/t\.me\/share\/url\?url=([^&]+)/.exec(u || ''); return m ? decodeURIComponent(m[1]) : ''; };
+    const lid = 'dd11ee22ff33aa44bb55cc66dd77ee88';
+    rawGists.set(lid, '# لینک تلگرام\nمتنی که با لینک آمده\n');
+    await nbu.readGist('#g=me/' + lid); await sleep(40);
+    doc.querySelector('#popExport [data-action="send-telegram"]').click(); await sleep(30);
+    ok('تب باز شده از لینک: تلگرام با همان لینک باز می شود', opened.length === 1 && tgLink(opened[0]) === 'https://example.test/mizkar/#g=me/' + lid, opened);
+    // a text with no link yet: the share dialog, then the ready notice's button opens Telegram
+    Object.assign(nbu.shareWait, { first: 50, every: 150, max: 1500 });
+    win.mizkarTemp.blank(); await sleep(30);
+    const inp = doc.getElementById('input');
+    inp.value = '# بی لینک\nمتنی که هنوز لینک ندارد\n';
+    inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(300);
+    const noLinkTab = doc.querySelector('#tabsList [aria-selected="true"]').dataset.tab;
+    opened.length = 0;
+    doc.querySelector('#popExport [data-action="send-telegram"]').click(); await sleep(60);
+    ok('بی لینک: اول پنجرهٔ ساختن لینک، تلگرام هنوز نه', opened.length === 0 && !doc.getElementById('nbMini').hidden && /ساختن لینک/.test(doc.getElementById('nbMini').textContent));
+    doc.getElementById('nbMiniOk').click();
+    await until(() => /فرستادن در تلگرام/.test(doc.getElementById('toast').textContent), 3000);
+    const act = doc.querySelector('#toast .toast-act');
+    ok('لینک که آماده شد: دکمهٔ «فرستادن در تلگرام»', !!act && /فرستادن در تلگرام/.test(act.textContent), doc.getElementById('toast').textContent);
+    if (act) act.click();
+    const made = tgLink(opened[0]);
+    const madeRec = (await nbu.shareList()).find((r) => r.path === 'temp:' + noLinkTab);
+    ok('…که تلگرام را با لینک همان گیست تازه باز می کند', opened.length === 1 && madeRec && made === 'https://example.test/mizkar/#g=me/' + madeRec.id, [opened, madeRec && madeRec.id]);
+    // the second time: the same link at once, no second gist
+    opened.length = 0;
+    const nShares = (await nbu.shareList()).length;
+    doc.querySelector('#popExport [data-action="send-telegram"]').click(); await sleep(60);
+    ok('بار دوم: همان لینک، بی پنجره و بی گیست تازه', opened.length === 1 && tgLink(opened[0]) === made && doc.getElementById('nbMini').hidden !== false && (await nbu.shareList()).length === nShares, [opened, nShares]);
+    // a text whose only share needs a password: not handed to a chat — the dialog makes one that opens with the link
+    win.mizkarTemp.blank(); await sleep(30);
+    inp.value = '# رمزدار\nمتنی با اشتراک رمزدار\n';
+    inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(300);
+    const passTab = doc.querySelector('#tabsList [aria-selected="true"]').dataset.tab;
+    await nbu.shareCreate({ title: 'رمزدار', text: inp.value, path: 'temp:' + passTab }, 'pass', 'abcd1234', 0); await sleep(400);
+    opened.length = 0;
+    doc.querySelector('#popExport [data-action="send-telegram"]').click(); await sleep(60);
+    ok('فقط اشتراک رمزدار: به تلگرام نمی رود، پنجرهٔ ساختن لینک باز می شود', opened.length === 0 && !doc.getElementById('nbMini').hidden && /ساختن لینک/.test(doc.getElementById('nbMini').textContent));
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    Object.assign(nbu.shareWait, { first: 600, every: 3000, max: 120000 });
+    win.open = open0;
+  }
   { // a page opened with a link: the link stays (the tab is restored before the link is read); a reload does not fetch again
     const sid = 'cc11dd22ee33ff44aa55bb66cc77dd88';
     rawGists.set(sid, '# شروع\nنسخهٔ یک\n');
