@@ -2468,17 +2468,8 @@ if (typeof window !== 'undefined') window.mizkarMermaid = { options: mermaidOpti
 function buildDocument(rendered, o){
   o = o || {};
   var dark = o.theme === 'dark';
-  var mermaidTag = '';
-  if (o.needMermaid){
-    var mopts = mermaidOptions(dark);
-    mopts.startOnLoad = true;
-    var init = '<script>mermaid.initialize(' + JSON.stringify(mopts).replace(/</g, '\\u003c') + ');<\/script>';
-    mermaidTag = o.mermaidSrc
-      ? '\n<script>' + o.mermaidSrc + '<\/script>\n' + init
-      : '\n<script src="https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js"><\/script>\n' + init;
-  }
   return '<!DOCTYPE html>\n<html lang="fa" dir="rtl"' + (dark ? ' data-theme="dark"' : '') + '>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + escapeHtml(o.title || 'سند بدون عنوان') + '</title>\n'
-    + '<style>' + CSS + '</style>\n</head>\n<body class="export' + (o.ltr ? ' ltren' : '') + '">\n<main class="doc content">\n' + rendered + '\n</main>' + mermaidTag + '\n</body>\n</html>';
+    + '<style>' + CSS + '</style>\n</head>\n<body class="export' + (o.ltr ? ' ltren' : '') + '">\n<main class="doc content">\n' + rendered + '\n</main>\n</body>\n</html>';
 }
 /* --- Log files: Laravel, nginx/Apache access & error, syslog, ISO-timestamped app logs --- */
 var LOG_START_RE = /^(?:\[\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}[^\]]*\]|\d{4}[-\/]\d{2}[-\/]\d{2}[T ]\d{2}:\d{2}:\d{2}[^\s]*|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}|\S+ \S+ \S+ \[\d{2}\/[A-Z][a-z]{2}\/\d{4}:\d{2}:\d{2}:\d{2} [^\]]+\])/;
@@ -5040,47 +5031,13 @@ if (typeof document !== 'undefined'){
     if (!hasOutput()) return;
     copyToClipboard('', cleanClone().innerHTML).then(function(ok){ toast(ok ? 'کد HTML کپی شد' : 'کپی انجام نشد', ok ? 'check' : 'x'); });
   }
-  function mermaidLibSrc(){
-    var el = $('mermaidLib');
-    return el ? el.textContent : '';
-  }
   /** The exported page around `clone`: the app's styles, the accent, size and width chosen here, print and maths styles. */
   function exportDocument(clone, title, o){
     return buildDocument(clone.innerHTML, o)
       .replace('<html ', '<html style="--accent:' + ACCENTS[state.accent][0] + ';--accent-2:' + ACCENTS[state.accent][1] + ';--content-size:' + SIZES[state.size] + ';--sheet-w:' + WIDTHS[state.width][0] + '" ')
       .replace('</head>', function(){ return '<style>' + printCss(title) + '</style>\n' + (clone.querySelector('.katex') ? '<style>' + ($('katexStyle') ? $('katexStyle').textContent : '') + '</style>\n' : '') + '</head>'; });
   }
-  /** `titleOverride` names the file and the document (used for the all-tabs export). */
-  function exportHtml(titleOverride){
-    if (!hasOutput()) return false;
-    var clone = cleanClone(), needMermaid = false;
-    Array.prototype.forEach.call(clone.querySelectorAll('pre.mermaid'), function(n){
-      n.classList.remove('stale', 'mermaid-pending');
-      if (!n.querySelector('svg')){
-        n.textContent = n.dataset.src || n.textContent;
-        n.removeAttribute('data-processed');
-        needMermaid = true;
-      }
-    });
-    var h = clone.querySelector('h1,h2,h3,h4,h5,h6');
-    var title = typeof titleOverride === 'string' ? titleOverride : h ? h.textContent.trim() : '';
-    markCover(clone);
-    var doc = exportDocument(clone, title, {
-      title: title, theme: currentTheme(), ltr: state.ltr,
-      needMermaid: needMermaid, mermaidSrc: needMermaid ? mermaidLibSrc() : ''
-    });
-    var blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (safeFileName(title) || 'document') + '.html';
-    body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
-    toast('فایل HTML دانلود شد', 'download');
-    return true;
-  }
-  /* --- «فایل مستقل»: the reading view as one HTML file with no script at all. Telegram opens an HTML file in its own
+  /* --- «فایل HTML»: the reading view as one HTML file with no script at all. Telegram opens an HTML file in its own
      preview on an iPhone (which runs no script), in the browser on Android and on a computer: only HTML and CSS drawn in
      advance look the same in all three. Fonts and styles are inside; dark or light follows the reader's system; diagrams
      go in drawn, in both colours; callouts open and close with <details>; the contents list is plain links. --- */
@@ -5138,9 +5095,9 @@ if (typeof document !== 'undefined'){
     Array.prototype.forEach.call(clone.querySelectorAll('img'), function(img){ var s = img.getAttribute('src'); if (map[s]) img.setAttribute('src', map[s]); });
   }
   /** The standalone page: `{ doc, name }`, or null on an empty page. Diagrams not drawn in a colour use the other one,
-      and with none at all their text stays as code. */
-  function standaloneHtml(){
-    if (!hasOutput()) return null;
+      and with none at all their text stays as code. `titleOverride` names the file and the document (all tabs in one). */
+  function standaloneHtml(titleOverride){
+    if (typeof titleOverride !== 'string' && !hasOutput()) return null;
     var clone = cleanClone();
     Array.prototype.forEach.call(clone.querySelectorAll('pre.mermaid'), function(n){
       var src = n.dataset.src || n.textContent;
@@ -5193,17 +5150,18 @@ if (typeof document !== 'undefined'){
       });
     });
     var h = clone.querySelector('h1,h2,h3,h4,h5,h6');
-    var title = h ? h.textContent.trim() : '';
+    var title = typeof titleOverride === 'string' ? titleOverride : h ? h.textContent.trim() : '';
     markCover(clone);
     if (standaloneCssCache === null) standaloneCssCache = autoThemeCss(CSS) + STANDALONE_CSS;
     var doc = exportDocument(clone, title, { title: title, theme: 'light', ltr: state.ltr })
       .replace(CSS, function(){ return standaloneCssCache; });
     var t = currentTab() || {};
-    return { doc: doc, name: (safeFileName(t.name || title || tabLabel(t, ta.value)) || 'note') + '.html' };
+    var base = typeof titleOverride === 'string' ? titleOverride : t.name || title || tabLabel(t, ta.value);
+    return { doc: doc, name: (safeFileName(base) || 'note') + '.html' };
   }
   function safeFileName(s){ return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60); }
-  /** «فایل مستقل (برای تلگرام)»: on a phone the system's share sheet (Telegram is in it: one tap, then the chat);
-      on a computer the file is downloaded, to be dragged into Telegram. Nothing leaves the device by itself: no gist, no link.
+  /** «فایل HTML» (Ctrl+S): on a phone the system's share sheet (Telegram is in it: one tap, then the chat);
+      on a computer the file is downloaded (to keep, or to drag into Telegram). Nothing leaves the device by itself: no gist, no link.
       Diagrams the page has drawn in one colour only are drawn in the other first; the share sheet then opens from a
       tap on the notice, as a browser opens it only right after a tap. */
   function standaloneFile(){
@@ -5215,8 +5173,9 @@ if (typeof document !== 'undefined'){
       standaloneDeliver(standaloneHtml(), false);
     }, function(){ standaloneDeliver(standaloneHtml(), false); });
   }
+  /** Says what it did: 'download', or 'share' (the share sheet, or its button on the notice). */
   function standaloneDeliver(x, fromTap){
-    if (!x) return;
+    if (!x) return '';
     var file;
     try { file = new File([x.doc], x.name, { type: 'text/html' }); } catch(e){ file = null; }
     var phone = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
@@ -5224,8 +5183,8 @@ if (typeof document !== 'undefined'){
     try { canShare = !!(file && phone && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); } catch(e){}
     if (!canShare){
       downloadBlob(new Blob([x.doc], { type: 'text/html;charset=utf-8' }), x.name);
-      toast('فایل دانلود شد — در چت تلگرام بکشیدش', 'download', null, 6000);
-      return;
+      toast('فایل HTML دانلود شد', 'download');
+      return 'download';
     }
     var share = function(){
       navigator.share({ files: [file] }).catch(function(e){
@@ -5235,6 +5194,13 @@ if (typeof document !== 'undefined'){
     };
     if (fromTap) share();
     else toast('فایل آماده است', 'check', { label: 'فرستادن', icon: 'send', run: share }, 30000);
+    return 'share';
+  }
+  /** The page as drawn right now, at once (the print fallbacks; all tabs once their diagrams are drawn): what
+      standaloneDeliver did, or '' with nothing to export. */
+  function exportHtml(titleOverride){
+    var x = standaloneHtml(titleOverride);
+    return x ? standaloneDeliver(x, false) : '';
   }
   window.mizkarStandalone = { html: standaloneHtml, themeCss: autoThemeCss, file: standaloneFile };
   /* --- PDF: the browser's own print engine (real, selectable Persian text) driven by a generated @page stylesheet --- */
@@ -5311,7 +5277,7 @@ if (typeof document !== 'undefined'){
     var all = state.pdf.scope === 'all' && tabs.length > 1;
     if (!all && !hasOutput()) return;
     if (window.self !== window.top){
-      if (all ? exportAllHtml() : exportHtml()) toast('چاپ در پیش‌نمایش مسدود است — فایل HTML را باز کن و Ctrl+P بزن', 'printer');
+      if (all ? exportAllHtml() : exportHtml() === 'download') toast('چاپ در پیش‌نمایش مسدود است — فایل HTML را باز کن و Ctrl+P بزن', 'printer');
       return;
     }
     (all ? renderAllTabs() : Promise.resolve()).then(function(){
@@ -5321,7 +5287,7 @@ if (typeof document !== 'undefined'){
       // the preview goes back to the current tab once the print dialog is done
       if (all) window.addEventListener('afterprint', function(){ render(); }, { once: true });
       try { window.print(); }
-      catch(e){ if (exportHtml()) toast('گفتگوی چاپ باز نشد — فایل HTML را باز کن و Ctrl+P بزن', 'printer'); if (all) render(); }
+      catch(e){ if (exportHtml() === 'download') toast('گفتگوی چاپ باز نشد — فایل HTML را باز کن و Ctrl+P بزن', 'printer'); if (all) render(); }
     });
   }
   /** Every non-empty tab rendered into the preview, one section each, with a contents list; resolves once diagrams are drawn. */
@@ -5347,8 +5313,10 @@ if (typeof document !== 'undefined'){
     return processMermaid(currentTheme(), null, false).catch(function(){});
   }
   function exportAllHtml(){
-    if (tabs.length < 2) return exportHtml();
+    if (tabs.length < 2){ standaloneFile(); return true; }
     renderAllTabs().then(function(){
+      return Promise.all(standaloneMissing().map(function(m){ return mermaidSvg(m.src, m.theme); })).catch(function(){});
+    }).then(function(){
       exportHtml('همهٔ تب‌ها (' + faNum(tabs.filter(function(t){ return t.text.trim(); }).length) + ')');
       render();
     });
@@ -7160,8 +7128,7 @@ if (typeof document !== 'undefined'){
     'pdf': { label: 'خروجی PDF…', icon: 'printer', kw: 'pdf print export', run: function(){ openPdf(); } },
     'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ var scope = state.pdf.scope; closePdf(); state.pdf.scope = scope; printDoc(); state.pdf.scope = 'tab'; } },
     'pdf-close': { label: 'بستن', icon: 'x', hidden: true, run: closePdf },
-    'html': { label: 'دانلود فایل HTML', icon: 'download', kw: 'html export save', run: function(){ exportHtml(); } },
-    'standalone': { label: 'فایل مستقل (برای تلگرام)', icon: 'send', kw: 'standalone html file telegram share فایل مستقل تلگرام', run: standaloneFile },
+    'html': { label: 'فایل HTML (گوشی: اشتراک، کامپیوتر: دانلود)', icon: 'download', kw: 'html export save file telegram share فایل تلگرام اشتراک', run: standaloneFile },
     'html-all': { label: 'همهٔ تب‌ها در یک فایل HTML', icon: 'download', kw: 'html export all tabs batch', run: function(){ syncActiveTab(); if (!tabs.some(function(t){ return t.text.trim(); })){ toast('خروجی‌ای وجود ندارد — اول متنی وارد کنید', 'x'); return; } exportAllHtml(); } },
     'pdf-all': { label: 'همهٔ تب‌ها در یک PDF…', icon: 'printer', kw: 'pdf print all tabs batch', run: function(){ state.pdf.scope = 'all'; openPdf(); } },
     'copy-rich': { label: 'کپی خروجی با قالب‌بندی', icon: 'copy', kw: 'copy word docs', run: copyRich },
@@ -11832,10 +11799,10 @@ function nbCommitMessage(list){
       { label: 'ویژگی‌ها (تاریخ، برچسب…)', act: function(){ nbFmDialog(path); } },
       { label: 'اشتراک‌گذاری…', act: function(){ nbShareDialog(path); } },
       { label: 'اشتراک‌های این یادداشت', act: function(){ NB.shareFilter = path; nbOpenSettings('shares'); } },
-      { label: 'فایل مستقل (برای تلگرام)', act: function(){
+      { label: 'فایل HTML (برای تلگرام)', act: function(){
         // the file is made from the reading view: the note comes to the front first (a locked one opens after its password)
         if (nbActivePath() !== path) nbOpen(path);
-        if (nbActivePath() === path) runAction('standalone');
+        if (nbActivePath() === path) runAction('html');
       } },
       null,
       { label: 'تاریخچه و برگرداندن', act: function(){ nbShowHistory(path); } },
@@ -15777,7 +15744,7 @@ function nbCommitMessage(list){
           { label: 'تمام‌صفحه', act: act('fs') },
           { label: 'ارائه (اسلاید)', act: act('present') },
           { label: 'تبدیل فرمت…', act: act('convert') },
-          { label: 'فایل مستقل (برای تلگرام)', act: act('standalone') },
+          { label: 'فایل HTML (برای تلگرام)', act: act('html') },
           { label: 'بررسی نسخهٔ تازهٔ این متن اشتراکی', hide: !(currentTab() && currentTab().src), act: function(){ nbShareRefresh(); } },
           { label: 'کپی لینک اشتراک', hide: !(currentTab() && currentTab().src), act: function(){ nbCopyShareLink(); } },
           { label: 'نمایش به‌صورت: ' + (FMT_LABELS[renderedFmt] || renderedFmt) + (state.fmt === 'auto' ? ' (خودکار)' : '') + '…', hide: !nbFmtShowable(), act: function(){
