@@ -5045,10 +5045,9 @@ if (typeof document !== 'undefined'){
     var el = $('mermaidLib');
     return el ? el.textContent : '';
   }
-  /** The page as one self-contained HTML document (fonts, styles, diagrams): what «فایل HTML» saves and «فرستادن HTML» sends.
-      `titleOverride` names the file and the document (used for the all-tabs export). */
-  function exportHtmlDoc(titleOverride){
-    if (!hasOutput()) return null;
+  /** `titleOverride` names the file and the document (used for the all-tabs export). */
+  function exportHtml(titleOverride){
+    if (!hasOutput()) return false;
     var clone = cleanClone(), needMermaid = false;
     Array.prototype.forEach.call(clone.querySelectorAll('pre.mermaid'), function(n){
       n.classList.remove('stale', 'mermaid-pending');
@@ -5065,76 +5064,17 @@ if (typeof document !== 'undefined'){
       title: title, theme: currentTheme(), ltr: state.ltr,
       needMermaid: needMermaid, mermaidSrc: needMermaid ? mermaidLibSrc() : ''
     }).replace('<html ', '<html style="--accent:' + ACCENTS[state.accent][0] + ';--accent-2:' + ACCENTS[state.accent][1] + ';--content-size:' + SIZES[state.size] + ';--sheet-w:' + WIDTHS[state.width][0] + '" ').replace('</head>', '<style>' + printCss(title) + '</style>\n' + (clone.querySelector('.katex') ? '<style>' + ($('katexStyle') ? $('katexStyle').textContent : '') + '</style>\n' : '') + '</head>');
-    return { doc: doc, title: title, name: (safeFileName(title) || 'document') + '.html' };
-  }
-  function exportHtml(titleOverride){
-    var x = exportHtmlDoc(titleOverride);
-    if (!x) return false;
-    downloadBlob(new Blob([x.doc], { type: 'text/html;charset=utf-8' }), x.name);
+    var blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (title.replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60) || 'document') + '.html';
+    body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
     toast('فایل HTML دانلود شد', 'download');
     return true;
   }
-  function safeFileName(s){ return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60); }
-  /* --- «فرستادن»: a file to Telegram (or any app) through the system's share sheet: the app, then the chat --- */
-  var SEND_EXT = { markdown: 'md', json: 'json', yaml: 'yaml', csv: 'csv', tsv: 'tsv', toml: 'toml', ini: 'ini', xml: 'xml', log: 'log', sql: 'sql', diff: 'diff' };
-  var SEND_TYPE = { md: 'text/markdown', json: 'application/json', yaml: 'application/yaml', csv: 'text/csv', tsv: 'text/tab-separated-values', xml: 'application/xml' };
-  function canShareFile(f){ try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [f] })); } catch(e){ return false; } }
-  /** Safari (iPhone, iPad, Mac) shares any file; Chrome only a fixed list (no .md, .json, .yaml…) and says so not in
-      canShare but by refusing in share() itself — so elsewhere such a text goes as .txt from the start. */
-  function shareTakesAnyFile(){
-    var ua = navigator.userAgent || '';
-    return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && /Version\/[\d.]+.*Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua));
-  }
-  var SEND_ANYWHERE = { txt: 1, csv: 1, html: 1 };
-  /** Shares `file`; refused (a browser's own list of file types), `plain` — the same text as .txt — is tried once; with
-      no file sharing at all (most desktop browsers) the file is downloaded, and Telegram takes it as an attachment. */
-  function sendFile(file, plain){
-    var download = function(why){
-      downloadBlob(file, file.name);
-      toast(why + ' — فایل دانلود شد؛ در تلگرام پیوستش کن', 'download', null, 6000);
-      return 'download';
-    };
-    var share = function(f){ return navigator.share({ files: [f] }).then(function(){ return 'shared'; }); };
-    var first = canShareFile(file) ? file : plain && canShareFile(plain) ? plain : null;
-    if (!first) return Promise.resolve(download('این مرورگر فایل را به برنامهٔ دیگری نمی‌دهد'));
-    var failed = function(e){ return e && e.name === 'AbortError' ? 'cancelled' : download('فرستادن نشد'); };
-    return share(first).catch(function(e){
-      if (e && e.name === 'NotAllowedError' && plain && first !== plain) return share(plain).catch(failed);
-      return failed(e);
-    });
-  }
-  /** One name for both files: the tab's own name, else the page's first heading, else its first line. */
-  function sendBaseName(text){
-    var t = currentTab() || {};
-    var h = zoomWrap.querySelector('h1,h2,h3,h4,h5,h6');
-    return safeFileName(t.name || (h ? h.textContent.trim() : '') || tabLabel(t, text)) || 'note';
-  }
-  /** The text of the tab in front, as it is (Markdown stays Markdown where the browser takes .md). */
-  function sendTextFile(){
-    var text = ta.value;
-    if (!text.trim()){ toast('متنی برای فرستادن نیست', 'x'); return Promise.resolve(false); }
-    var ext = SEND_EXT[renderedFmt] || 'txt', base = sendBaseName(text);
-    // bare types: Chrome matches the type against its list as it is, a «;charset=» would make it refuse (the bytes are UTF-8 anyway)
-    var plain = new File([text], base + '.txt', { type: 'text/plain' });
-    if (ext === 'txt' || (!SEND_ANYWHERE[ext] && !shareTakesAnyFile())) return sendFile(plain, null);
-    return sendFile(new File([text], base + '.' + ext, { type: SEND_TYPE[ext] || 'text/plain' }), plain);
-  }
-  /** The page as it looks, one HTML file that opens anywhere. */
-  function sendHtmlFile(){
-    var x = exportHtmlDoc();                       // an empty page: hasOutput() has said so already
-    if (!x) return Promise.resolve(false);
-    return sendFile(new File([x.doc], sendBaseName(ta.value) + '.html', { type: 'text/html' }));
-  }
-  /** A note kept encrypted goes out as plain text: asked first (the answer's tap is what lets the share sheet open). */
-  function sendAsk(go){
-    var t = currentTab();
-    if (t && t.secret && window.nbConfirm){
-      window.nbConfirm('فرستادن متن رمزدار', 'این یادداشت رمزگذاری شده؛ فایلی که فرستاده می‌شود رمز ندارد و هر کس در آن چت باشد می‌خواندش. بفرستم؟', go);
-      return;
-    }
-    go();
-  }
-  window.mizkarSend = { file: sendTextFile, html: sendHtmlFile, tab: function(){ return currentTab(); } };
   /* --- PDF: the browser's own print engine (real, selectable Persian text) driven by a generated @page stylesheet --- */
   var PAPER = { a4: [210, 297], a5: [148, 210], letter: [216, 279] };
   var PAPER_LABEL = { a4: 'A4', a5: 'A5', letter: 'Letter' };
@@ -7059,8 +6999,6 @@ if (typeof document !== 'undefined'){
     'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ var scope = state.pdf.scope; closePdf(); state.pdf.scope = scope; printDoc(); state.pdf.scope = 'tab'; } },
     'pdf-close': { label: 'بستن', icon: 'x', hidden: true, run: closePdf },
     'html': { label: 'دانلود فایل HTML', icon: 'download', kw: 'html export save', run: function(){ exportHtml(); } },
-    'send-file': { label: 'فرستادن فایل متن (تلگرام…)', icon: 'send', kw: 'send share file telegram markdown فرستادن تلگرام فایل', run: function(){ sendAsk(sendTextFile); } },
-    'send-html': { label: 'فرستادن HTML (تلگرام…)', icon: 'send', kw: 'send share html page telegram فرستادن تلگرام صفحه', run: function(){ sendAsk(sendHtmlFile); } },
     'html-all': { label: 'همهٔ تب‌ها در یک فایل HTML', icon: 'download', kw: 'html export all tabs batch', run: function(){ syncActiveTab(); if (!tabs.some(function(t){ return t.text.trim(); })){ toast('خروجی‌ای وجود ندارد — اول متنی وارد کنید', 'x'); return; } exportAllHtml(); } },
     'pdf-all': { label: 'همهٔ تب‌ها در یک PDF…', icon: 'printer', kw: 'pdf print all tabs batch', run: function(){ state.pdf.scope = 'all'; openPdf(); } },
     'copy-rich': { label: 'کپی خروجی با قالب‌بندی', icon: 'copy', kw: 'copy word docs', run: copyRich },
@@ -11763,7 +11701,6 @@ function nbCommitMessage(list){
     $('nbMiniOk').onclick = function(){ var v = input.value.trim(); nbCloseMini(); cb(v); };
     input.onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('nbMiniOk').click(); } };
   }
-  window.nbConfirm = function(title, text, cb){ nbConfirm(title, text, cb); };
   function nbConfirm(title, text, cb){
     nbModalBox(title, '<p class="nb-mini-text">' + escapeHtml(text) + '</p>',
       '<button class="btn-soft" type="button" data-nb-mini-close>انصراف</button><button class="btn-primary" type="button" id="nbMiniOk">تایید</button>', 'x');
@@ -12817,7 +12754,6 @@ function nbCommitMessage(list){
   ACTIONS['nb-search'] = { label: 'جستجو در یادداشت ها', icon: 'search', kbd: 'Alt Shift F', kw: 'notebook search find notes', run: function(){ NB.section = 'search'; NB.focusSearch = true; if (!NB.open) nbSidebar(true); else nbRender(); var q = $('nbFind'); if (q){ q.focus(); q.select(); } } };
   ACTIONS['nb-cal'] = { label: 'تقویم دفترچه', icon: 'clock', kbd: 'Alt Shift C', kw: 'notebook calendar jalali month', run: function(){ NB.section = 'cal'; if (!NB.open) nbSidebar(true); else nbRender(); } };
   ACTIONS['nb-tasks'] = { label: 'کارهای دفترچه', icon: 'check', kbd: 'Alt Shift T', kw: 'notebook tasks todos', run: function(){ NB.section = 'tasks'; if (!NB.open) nbSidebar(true); else nbRender(); } };
-  ACTIONS['send-telegram'] = { label: 'فرستادن لینک در تلگرام', icon: 'send', kw: 'telegram send share link chat فرستادن تلگرام لینک', run: function(){ nbSendTelegram(); } };
   ACTIONS['nb-share'] = { label: 'اشتراک‌گذاری با گیست…', icon: 'link', kbd: 'Alt Shift S', kw: 'share gist link password temp', run: function(){
     var p = nbActivePath();
     if (p){ nbShareDialog(p); return; }
@@ -15673,9 +15609,6 @@ function nbCommitMessage(list){
           { label: 'تمام‌صفحه', act: act('fs') },
           { label: 'ارائه (اسلاید)', act: act('present') },
           { label: 'تبدیل فرمت…', act: act('convert') },
-          { label: 'فرستادن فایل متن (تلگرام…)', act: act('send-file') },
-          { label: 'فرستادن HTML (تلگرام…)', act: act('send-html') },
-          { label: 'فرستادن لینک در تلگرام', act: act('send-telegram') },
           { label: 'بررسی نسخهٔ تازهٔ این متن اشتراکی', hide: !(currentTab() && currentTab().src), act: function(){ nbShareRefresh(); } },
           { label: 'کپی لینک اشتراک', hide: !(currentTab() && currentTab().src), act: function(){ nbCopyShareLink(); } },
           { label: 'نمایش به‌صورت: ' + (FMT_LABELS[renderedFmt] || renderedFmt) + (state.fmt === 'auto' ? ' (خودکار)' : '') + '…', hide: !nbFmtShowable(), act: function(){
@@ -16339,16 +16272,9 @@ function nbCommitMessage(list){
       browser that wants a fresh tap for the clipboard) one tap on the notice does it. */
   function nbShareHandOver(rec, ok){
     var url = nbShareUrl(rec), title = rec.title || 'دفترچه';
-    var then = NB.shareThen, forTelegram = !!(then && then.path === rec.path && Date.now() - then.at < 600000);
-    if (forTelegram) NB.shareThen = null;
     var copyAct = { label: 'کپی لینک', icon: 'link', run: function(){ copyToClipboard('', url).then(function(c){ toast(c ? 'لینک کپی شد' : 'کپی ممکن نشد — از «اشتراک‌ها» بردار', c ? 'link' : 'x'); }); } };
     if (!ok){
       toast('لینک ساخته شد ولی بعد از ۲ دقیقه هنوز از بیرون باز نمی شود — بعداً در «اشتراک‌ها» «بررسی» را بزن', 'x', copyAct, 20000);
-      return;
-    }
-    if (forTelegram){
-      // made for «فرستادن لینک در تلگرام»: the browser opens Telegram only from a tap, and this is a moment later
-      toast('لینک آماده است', 'check', { label: 'فرستادن در تلگرام', icon: 'send', run: function(){ nbTelegramOpen(url, title); } }, 60000);
       return;
     }
     if (navigator.share && window.matchMedia && matchMedia('(pointer: coarse)').matches){
@@ -16361,49 +16287,6 @@ function nbCommitMessage(list){
     });
   }
 
-  /** Telegram's own share page: Telegram (the app on a phone, Telegram Desktop on a computer) opens with its chat list
-      and the link in the message. Telegram takes no file from a browser on a computer; a link it takes everywhere. */
-  function nbTelegramOpen(url, title){
-    window.open('https://t.me/share/url?url=' + encodeURIComponent(url) + (title ? '&text=' + encodeURIComponent(title) : ''), '_blank', 'noopener');
-  }
-  /** The share this note (or temp tab) already has, the newest one a reader opens with the link alone: open or key in
-      the link — a password share is not handed to a chat (nor is one whose key is not on this device); one that never
-      opened from outside is passed over, one still being published is returned (the caller waits for it). */
-  function nbShareFor(path){
-    var today = homeToday(), gone = nbShareGoneMap();
-    return (nbShareReg || []).filter(function(r){
-      return r && r.id && r.path === path && !gone[r.id] && nbShareHere(r) && !(r.exp && r.exp < today)
-        && (r.mode === 'open' || (r.mode === 'key' && r.key)) && (r.ready !== false || nbShareWaiting[r.id]);
-    })[0] || null;
-  }
-  /** «فرستادن لینک در تلگرام»: the tab's link — the one it was opened from, or its own share (brought up to date with
-      what is in front now) — or, with none yet, the share dialog first; its «ready» notice then has the Telegram button. */
-  function nbSendTelegram(){
-    if (typeof syncActiveTab === 'function') syncActiveTab();
-    var t = currentTab(), text = ta.value;
-    if (!t || !text.trim()){ toast('متنی برای فرستادن نیست', 'x'); return; }
-    var title = tabLabel(t, text);
-    if (t.src){ nbTelegramOpen(SHARE_BASE + '#' + t.src, title); return; }
-    var path = t.nb || 'temp:' + t.id;
-    var send = function(rec){
-      nbTelegramOpen(nbShareUrl(rec), title);
-      // a temp text's share follows what is in front now (quiet; the reader fetches on opening, after this);
-      // a note's share follows what went to the repository, after each send, as always
-      if (path.indexOf('temp:') === 0) nbShareUpdate(rec, true);
-    };
-    var ask = function(){ nbShareFromTab(t.id, 'telegram'); };
-    var wait = function(rec){
-      NB.shareThen = { path: path, at: Date.now() };
-      toast('لینکِ این متن هنوز در حال انتشار است — آماده که شد، دکمهٔ تلگرام می‌آید', 'link');
-    };
-    if (nbShareReg){ var rec = nbShareFor(path); if (!rec) ask(); else if (nbShareWaiting[rec.id]) wait(rec); else send(rec); return; }
-    nbShareLoadReg().then(function(){
-      var r = nbShareFor(path);
-      if (!r){ ask(); return; }
-      if (nbShareWaiting[r.id]){ wait(r); return; }
-      toast('این متن لینک اشتراک دارد', 'link', { label: 'فرستادن در تلگرام', icon: 'send', run: function(){ send(r); } }, 30000);
-    });
-  }
   /** Notebook path string, or `{ title, text, path?, enc? }` (temp tab / recent text). */
   function nbShareResolve(src){
     if (src && typeof src === 'object'){
@@ -16440,14 +16323,14 @@ function nbCommitMessage(list){
   }
   function nbShareCanUpdate(rec){ return !!nbShareLive(rec); }
   /** Share a temp (non-notebook) tab via gist. */
-  function nbShareFromTab(tabId, then){
+  function nbShareFromTab(tabId){
     if (typeof syncActiveTab === 'function') syncActiveTab();
     var t = tabs.filter(function(x){ return x.id === tabId; })[0];
     if (!t){ toast('این تب پیدا نشد', 'x'); return; }
-    if (t.nb){ nbShareDialog(t.nb, then); return; }
+    if (t.nb){ nbShareDialog(t.nb); return; }
     var text = t.id === activeTab ? ta.value : t.text;
     if (!String(text || '').trim()){ toast('متن خالی است', 'x'); return; }
-    nbShareDialog({ title: tabLabel(t, text), text: text, path: 'temp:' + t.id }, then);
+    nbShareDialog({ title: tabLabel(t, text), text: text, path: 'temp:' + t.id });
   }
   /** Share a «اخیر» history row via gist. */
   function nbShareFromHist(idx){
@@ -16455,11 +16338,10 @@ function nbCommitMessage(list){
     if (!h || !String(h.t || '').trim()){ toast('این متن پیدا نشد', 'x'); return; }
     nbShareDialog({ title: h.title || h.name || textTitle(h.t) || 'بدون عنوان', text: h.t, path: '' });
   }
-  /** «اشتراک‌گذاری…» for a note or temp text: the three ways, an optional expiry, then one link. `then`: 'telegram' —
-      the link, once ready, goes to Telegram (its notice has the button) instead of the clipboard. */
-  function nbShareDialog(src, then){
+  /** «اشتراک‌گذاری…» for a note or temp text: the three ways, an optional expiry, then one link. */
+  function nbShareDialog(src){
     if (typeof src === 'string' && NB.files[src] && NB.files[src].enc && NB.files[src].plain == null){
-      nbEnsurePlain(src).then(function(ok){ if (ok) nbShareDialog(src, then); });
+      nbEnsurePlain(src).then(function(ok){ if (ok) nbShareDialog(src); });
       return;
     }
     var s = nbShareResolve(src);
@@ -16495,7 +16377,6 @@ function nbCommitMessage(list){
       var m = pick(), pass = $('nbSharePass').value, days = +$('nbShareExp').value;
       if (m === 'pass' && pass.length < 4){ toast('گذرواژه دست کم ۴ نویسه باشد', 'x'); $('nbSharePass').focus(); return; }
       nbCloseMini();
-      NB.shareThen = then === 'telegram' ? { path: s.path, at: Date.now() } : null;
       nbShareCreate(s, m, pass, days);
     };
   }
@@ -16522,7 +16403,7 @@ function nbCommitMessage(list){
         nbShareAwait(rec, true).then(function(ok){ nbShareHandOver(rec, ok); });
         return rec;
       });
-    }).catch(function(e){ NB.shareThen = null; toast(e.message || 'ساختن لینک ممکن نشد', 'x'); return null; });
+    }).catch(function(e){ toast(e.message || 'ساختن لینک ممکن نشد', 'x'); return null; });
   }
   /** «بروزرسانی»: the note's (or open temp tab's) current text goes into the same gist. */
   /** `quiet`: the automatic update after a send — no prompts, no toasts, nothing written when the text has not changed. */
@@ -17210,7 +17091,6 @@ function nbCommitMessage(list){
   setTimeout(function(){ if (addressStartLink()) nbReadGistHash(); }, 0);
   setTimeout(nbCheckLaunch, 300);
   setTimeout(function(){ if (NB.loaded) nbShareExpire(); }, 8000);
-  setTimeout(function(){ nbShareLoadReg(); }, 1500);           // «فرستادن لینک در تلگرام» then finds a share at the first tap
   /* === /SHARE === */
 
   /* === IN PLACE: a notebook note is one page — read it, double-click to edit right there — Mizkar ===
