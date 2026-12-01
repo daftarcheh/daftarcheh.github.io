@@ -5045,9 +5045,10 @@ if (typeof document !== 'undefined'){
     var el = $('mermaidLib');
     return el ? el.textContent : '';
   }
-  /** `titleOverride` names the file and the document (used for the all-tabs export). */
-  function exportHtml(titleOverride){
-    if (!hasOutput()) return false;
+  /** The page as one self-contained HTML document (fonts, styles, diagrams): what «فایل HTML» saves and «فرستادن HTML» sends.
+      `titleOverride` names the file and the document (used for the all-tabs export). */
+  function exportHtmlDoc(titleOverride){
+    if (!hasOutput()) return null;
     var clone = cleanClone(), needMermaid = false;
     Array.prototype.forEach.call(clone.querySelectorAll('pre.mermaid'), function(n){
       n.classList.remove('stale', 'mermaid-pending');
@@ -5064,17 +5065,76 @@ if (typeof document !== 'undefined'){
       title: title, theme: currentTheme(), ltr: state.ltr,
       needMermaid: needMermaid, mermaidSrc: needMermaid ? mermaidLibSrc() : ''
     }).replace('<html ', '<html style="--accent:' + ACCENTS[state.accent][0] + ';--accent-2:' + ACCENTS[state.accent][1] + ';--content-size:' + SIZES[state.size] + ';--sheet-w:' + WIDTHS[state.width][0] + '" ').replace('</head>', '<style>' + printCss(title) + '</style>\n' + (clone.querySelector('.katex') ? '<style>' + ($('katexStyle') ? $('katexStyle').textContent : '') + '</style>\n' : '') + '</head>');
-    var blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (title.replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60) || 'document') + '.html';
-    body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+    return { doc: doc, title: title, name: (safeFileName(title) || 'document') + '.html' };
+  }
+  function exportHtml(titleOverride){
+    var x = exportHtmlDoc(titleOverride);
+    if (!x) return false;
+    downloadBlob(new Blob([x.doc], { type: 'text/html;charset=utf-8' }), x.name);
     toast('فایل HTML دانلود شد', 'download');
     return true;
   }
+  function safeFileName(s){ return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60); }
+  /* --- «فرستادن»: a file to Telegram (or any app) through the system's share sheet: the app, then the chat --- */
+  var SEND_EXT = { markdown: 'md', json: 'json', yaml: 'yaml', csv: 'csv', tsv: 'tsv', toml: 'toml', ini: 'ini', xml: 'xml', log: 'log', sql: 'sql', diff: 'diff' };
+  var SEND_TYPE = { md: 'text/markdown', json: 'application/json', yaml: 'application/yaml', csv: 'text/csv', tsv: 'text/tab-separated-values', xml: 'application/xml' };
+  function canShareFile(f){ try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [f] })); } catch(e){ return false; } }
+  /** Safari (iPhone, iPad, Mac) shares any file; Chrome only a fixed list (no .md, .json, .yaml…) and says so not in
+      canShare but by refusing in share() itself — so elsewhere such a text goes as .txt from the start. */
+  function shareTakesAnyFile(){
+    var ua = navigator.userAgent || '';
+    return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && /Version\/[\d.]+.*Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua));
+  }
+  var SEND_ANYWHERE = { txt: 1, csv: 1, html: 1 };
+  /** Shares `file`; refused (a browser's own list of file types), `plain` — the same text as .txt — is tried once; with
+      no file sharing at all (most desktop browsers) the file is downloaded, and Telegram takes it as an attachment. */
+  function sendFile(file, plain){
+    var download = function(why){
+      downloadBlob(file, file.name);
+      toast(why + ' — فایل دانلود شد؛ در تلگرام پیوستش کن', 'download', null, 6000);
+      return 'download';
+    };
+    var share = function(f){ return navigator.share({ files: [f] }).then(function(){ return 'shared'; }); };
+    var first = canShareFile(file) ? file : plain && canShareFile(plain) ? plain : null;
+    if (!first) return Promise.resolve(download('این مرورگر فایل را به برنامهٔ دیگری نمی‌دهد'));
+    var failed = function(e){ return e && e.name === 'AbortError' ? 'cancelled' : download('فرستادن نشد'); };
+    return share(first).catch(function(e){
+      if (e && e.name === 'NotAllowedError' && plain && first !== plain) return share(plain).catch(failed);
+      return failed(e);
+    });
+  }
+  /** One name for both files: the tab's own name, else the page's first heading, else its first line. */
+  function sendBaseName(text){
+    var t = currentTab() || {};
+    var h = zoomWrap.querySelector('h1,h2,h3,h4,h5,h6');
+    return safeFileName(t.name || (h ? h.textContent.trim() : '') || tabLabel(t, text)) || 'note';
+  }
+  /** The text of the tab in front, as it is (Markdown stays Markdown where the browser takes .md). */
+  function sendTextFile(){
+    var text = ta.value;
+    if (!text.trim()){ toast('متنی برای فرستادن نیست', 'x'); return Promise.resolve(false); }
+    var ext = SEND_EXT[renderedFmt] || 'txt', base = sendBaseName(text);
+    // bare types: Chrome matches the type against its list as it is, a «;charset=» would make it refuse (the bytes are UTF-8 anyway)
+    var plain = new File([text], base + '.txt', { type: 'text/plain' });
+    if (ext === 'txt' || (!SEND_ANYWHERE[ext] && !shareTakesAnyFile())) return sendFile(plain, null);
+    return sendFile(new File([text], base + '.' + ext, { type: SEND_TYPE[ext] || 'text/plain' }), plain);
+  }
+  /** The page as it looks, one HTML file that opens anywhere. */
+  function sendHtmlFile(){
+    var x = exportHtmlDoc();                       // an empty page: hasOutput() has said so already
+    if (!x) return Promise.resolve(false);
+    return sendFile(new File([x.doc], sendBaseName(ta.value) + '.html', { type: 'text/html' }));
+  }
+  /** A note kept encrypted goes out as plain text: asked first (the answer's tap is what lets the share sheet open). */
+  function sendAsk(go){
+    var t = currentTab();
+    if (t && t.secret && window.nbConfirm){
+      window.nbConfirm('فرستادن متن رمزدار', 'این یادداشت رمزگذاری شده؛ فایلی که فرستاده می‌شود رمز ندارد و هر کس در آن چت باشد می‌خواندش. بفرستم؟', go);
+      return;
+    }
+    go();
+  }
+  window.mizkarSend = { file: sendTextFile, html: sendHtmlFile, tab: function(){ return currentTab(); } };
   /* --- PDF: the browser's own print engine (real, selectable Persian text) driven by a generated @page stylesheet --- */
   var PAPER = { a4: [210, 297], a5: [148, 210], letter: [216, 279] };
   var PAPER_LABEL = { a4: 'A4', a5: 'A5', letter: 'Letter' };
@@ -6999,6 +7059,8 @@ if (typeof document !== 'undefined'){
     'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ var scope = state.pdf.scope; closePdf(); state.pdf.scope = scope; printDoc(); state.pdf.scope = 'tab'; } },
     'pdf-close': { label: 'بستن', icon: 'x', hidden: true, run: closePdf },
     'html': { label: 'دانلود فایل HTML', icon: 'download', kw: 'html export save', run: function(){ exportHtml(); } },
+    'send-file': { label: 'فرستادن فایل متن (تلگرام…)', icon: 'send', kw: 'send share file telegram markdown فرستادن تلگرام فایل', run: function(){ sendAsk(sendTextFile); } },
+    'send-html': { label: 'فرستادن HTML (تلگرام…)', icon: 'send', kw: 'send share html page telegram فرستادن تلگرام صفحه', run: function(){ sendAsk(sendHtmlFile); } },
     'html-all': { label: 'همهٔ تب‌ها در یک فایل HTML', icon: 'download', kw: 'html export all tabs batch', run: function(){ syncActiveTab(); if (!tabs.some(function(t){ return t.text.trim(); })){ toast('خروجی‌ای وجود ندارد — اول متنی وارد کنید', 'x'); return; } exportAllHtml(); } },
     'pdf-all': { label: 'همهٔ تب‌ها در یک PDF…', icon: 'printer', kw: 'pdf print all tabs batch', run: function(){ state.pdf.scope = 'all'; openPdf(); } },
     'copy-rich': { label: 'کپی خروجی با قالب‌بندی', icon: 'copy', kw: 'copy word docs', run: copyRich },
@@ -11701,6 +11763,7 @@ function nbCommitMessage(list){
     $('nbMiniOk').onclick = function(){ var v = input.value.trim(); nbCloseMini(); cb(v); };
     input.onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('nbMiniOk').click(); } };
   }
+  window.nbConfirm = function(title, text, cb){ nbConfirm(title, text, cb); };
   function nbConfirm(title, text, cb){
     nbModalBox(title, '<p class="nb-mini-text">' + escapeHtml(text) + '</p>',
       '<button class="btn-soft" type="button" data-nb-mini-close>انصراف</button><button class="btn-primary" type="button" id="nbMiniOk">تایید</button>', 'x');
@@ -15609,6 +15672,8 @@ function nbCommitMessage(list){
           { label: 'تمام‌صفحه', act: act('fs') },
           { label: 'ارائه (اسلاید)', act: act('present') },
           { label: 'تبدیل فرمت…', act: act('convert') },
+          { label: 'فرستادن فایل متن (تلگرام…)', act: act('send-file') },
+          { label: 'فرستادن HTML (تلگرام…)', act: act('send-html') },
           { label: 'بررسی نسخهٔ تازهٔ این متن اشتراکی', hide: !(currentTab() && currentTab().src), act: function(){ nbShareRefresh(); } },
           { label: 'کپی لینک اشتراک', hide: !(currentTab() && currentTab().src), act: function(){ nbCopyShareLink(); } },
           { label: 'نمایش به‌صورت: ' + (FMT_LABELS[renderedFmt] || renderedFmt) + (state.fmt === 'auto' ? ' (خودکار)' : '') + '…', hide: !nbFmtShowable(), act: function(){

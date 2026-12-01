@@ -1469,6 +1469,67 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('بستن تب لینک: نشانی مال تبی است که جلو آمد', !doc.querySelector('[data-tab="' + linkTab + '"]') && win.location.hash !== '#g=me/' + aid && win.location.hash === win.mizkarAddress.want(), [activeId(), win.location.hash.slice(0, 12)]);
     ok('«باز کردن در تب تازه» لینکِ این تب را با خود نمی برد', /'\?note=' \+ encodeURIComponent\(path\);/.test(app));
   }
+  { // «فرستادن»: the text or the page as a file, through the system's share sheet (Telegram, then the chat)
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    win.mizkarTemp.blank(); await sleep(30);
+    const inp = doc.getElementById('input');
+    inp.value = '# فرستادنی\n\nمتنِ **فرستادنی** برای تلگرام.\n';
+    inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(400);
+    const shared = [];
+    // like Chrome: canShare says yes to any file, share() itself refuses a type outside its list (.md, .json…)
+    const chromeList = (d) => /\.(txt|csv|html)$/.test(d.files[0].name) ? Promise.resolve() : Promise.reject(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+    let answer = chromeList;
+    Object.defineProperty(win.navigator, 'canShare', { value: (d) => !!(d && d.files), configurable: true, writable: true });
+    Object.defineProperty(win.navigator, 'share', { value: (d) => { shared.push(d); return answer(d); }, configurable: true, writable: true });
+    const ua0 = win.navigator.userAgent;
+    const setUa = (ua) => Object.defineProperty(win.navigator, 'userAgent', { value: ua, configurable: true });
+    const toastText = () => doc.getElementById('toast').textContent;
+    const readFile = (f) => new Promise((r) => { const fr = new win.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(f); });
+    ok('منوی خروجی: «فرستادن فایل متن» و «فرستادن HTML»', !!doc.querySelector('#popExport [data-action="send-file"]') && !!doc.querySelector('#popExport [data-action="send-html"]'));
+    doc.querySelector('#popExport [data-action="send-file"]').click(); await sleep(60);
+    let f = shared.length === 1 && shared[0].files[0];
+    ok('کروم (اندروید): Markdown از اول با پسوند txt می‌رود، یک بار و بی دانلود', f && f.name === 'فرستادنی.txt' && f.type === 'text/plain' && (await readFile(f)) === inp.value && !/دانلود/.test(toastText()), f && f.name);
+    setUa('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
+    answer = () => Promise.resolve(); shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-file"]').click(); await sleep(60);
+    f = shared.length === 1 && shared[0].files[0];
+    ok('آیفون: فایل .md با نوع text/markdown', f && f.name === 'فرستادنی.md' && f.type === 'text/markdown', f && [f.name, f.type]);
+    answer = chromeList; shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-file"]').click(); await sleep(60);
+    ok('اگر md رد شد، یک بار دیگر با txt (نه دانلود)', shared.length === 2 && shared[1].files[0].name === 'فرستادنی.txt' && !/دانلود/.test(toastText()), shared.map((d) => d.files[0].name));
+    setUa(ua0); answer = () => Promise.resolve();
+    shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-html"]').click(); await sleep(80);
+    f = shared.length === 1 && shared[0].files[0];
+    const html = f ? await readFile(f) : '';
+    ok('فرستادن HTML: یک فایل .html کامل با متنِ صفحه', f && f.name === 'فرستادنی.html' && f.type === 'text/html' && /<html/i.test(html) && /<strong>فرستادنی<\/strong>/.test(html), f && f.name);
+    // cancelled in the share sheet: nothing else happens; no file sharing at all: downloaded instead
+    answer = () => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' }));
+    doc.getElementById('toast').textContent = ''; shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-file"]').click(); await sleep(60);
+    ok('بستن پنجرهٔ اشتراک: دانلودی هم نمی‌شود', shared.length >= 1 && !/دانلود شد/.test(toastText()), toastText());
+    answer = () => Promise.resolve();
+    Object.defineProperty(win.navigator, 'canShare', { value: undefined, configurable: true, writable: true });
+    shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-html"]').click(); await sleep(60);
+    ok('مرورگری که فایل نمی‌فرستد (بیشتر رومیزی‌ها): فایل دانلود می‌شود و می‌گوید در تلگرام پیوستش کن', shared.length === 0 && /دانلود شد.*تلگرام/.test(toastText()), toastText());
+    // an encrypted note is asked about first; the share sheet opens only on «تایید»
+    Object.defineProperty(win.navigator, 'canShare', { value: () => true, configurable: true, writable: true });
+    const t = win.mizkarSend.tab();
+    t.secret = true; shared.length = 0;
+    doc.querySelector('#popExport [data-action="send-file"]').click(); await sleep(60);
+    ok('یادداشت رمزدار: اول می‌پرسد و هنوز چیزی نرفته', shared.length === 0 && !doc.getElementById('nbMini').hidden && /رمز/.test(doc.getElementById('nbMini').textContent), [shared.length, doc.getElementById('nbMini').hidden, t.id, win.mizkarSend.tab().secret]);
+    doc.getElementById('nbMiniOk').click(); await sleep(60);
+    ok('…و با «تایید» می‌رود', shared.length === 1);
+    t.secret = false;
+    // the page's «…» menu has them too (the phone has no export button)
+    const more = doc.querySelector('.pane.out .ui-more');
+    if (more){ more.click(); await sleep(40); }
+    const menuText = [...doc.querySelectorAll('#nbMenu .mi, .pop.open .mi, [role="menu"] .mi')].map((b) => b.textContent).join('|');
+    ok('منوی «…» صفحه هم «فرستادن» دارد', /فرستادن فایل متن/.test(menuText) && /فرستادن HTML/.test(menuText), menuText.slice(0, 200));
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    delete win.navigator.share; delete win.navigator.canShare;
+  }
   { // a page opened with a link: the link stays (the tab is restored before the link is read); a reload does not fetch again
     const sid = 'cc11dd22ee33ff44aa55bb66cc77dd88';
     rawGists.set(sid, '# شروع\nنسخهٔ یک\n');
