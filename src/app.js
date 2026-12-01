@@ -5041,12 +5041,33 @@ if (typeof document !== 'undefined'){
      preview on an iPhone (which runs no script), in the browser on Android and on a computer: only HTML and CSS drawn in
      advance look the same in all three. Fonts and styles are inside; dark or light follows the reader's system; diagrams
      go in drawn, in both colours; callouts open and close with <details>; the contents list is plain links. --- */
-  var STANDALONE_CSS = '.sa-dark{display:none;}@media (prefers-color-scheme:dark){.sa-light{display:none;}.sa-dark{display:block;}}'
-    + '@media print{.sa-light{display:block !important;}.sa-dark{display:none !important;}}'
+  /* the reader's own switch, with no script: three radios before the page (#sa-auto, #sa-light, #sa-dark) and CSS :has()
+     on their state — «خودکار» follows the system. A browser without :has() (Firefox before 121) keeps «خودکار» only. */
+  var SA_AUTO_DARK = ':root:where(:not(:has(#sa-light:checked))):not([data-theme="light"])';
+  var SA_FORCED_DARK = ':root:where(:has(#sa-dark:checked)):not([data-theme="light"])';
+  var SA_THEME_SWITCH = '<input class="sa-radio" type="radio" name="sa-theme" id="sa-auto" aria-label="تم خودکار، مثل سیستم" checked>'
+    + '<input class="sa-radio" type="radio" name="sa-theme" id="sa-light" aria-label="تم روشن">'
+    + '<input class="sa-radio" type="radio" name="sa-theme" id="sa-dark" aria-label="تم تیره">'
+    + '<div class="sa-theme" aria-hidden="true"><label for="sa-auto" title="مثل سیستم">خودکار</label>'
+    + '<label for="sa-light" title="روشن">☀</label><label for="sa-dark" title="تیره">☾</label></div>\n';
+  var STANDALONE_CSS = '.sa-dark{display:none;}'
+    + '@media (prefers-color-scheme:dark){' + SA_AUTO_DARK + ' .sa-light{display:none;}' + SA_AUTO_DARK + ' .sa-dark{display:block;}}'
+    + SA_FORCED_DARK + ' .sa-light{display:none;}' + SA_FORCED_DARK + ' .sa-dark{display:block;}'
+    + '@supports not selector(:has(*)){@media (prefers-color-scheme:dark){.sa-light{display:none;}.sa-dark{display:block;}}.sa-theme,.sa-radio{display:none;}}'
+    + '@media print{.sa-light{display:block !important;}.sa-dark{display:none !important;}.sa-theme{display:none !important;}}'
+    + '.sa-radio{position:absolute;opacity:0;pointer-events:none;}'
+    + '.sa-theme{position:fixed;top:10px;inset-inline-end:10px;z-index:5;display:flex;gap:2px;padding:3px;border-radius:999px;'
+    + 'background:var(--surface);border:1px solid var(--border);box-shadow:0 2px 8px rgba(0,0,0,.12);font:600 12px/1 Vazirmatn,Inter,Tahoma,sans-serif;}'
+    + '.sa-theme label{cursor:pointer;padding:6px 10px;border-radius:999px;color:var(--muted);-webkit-user-select:none;user-select:none;}'
+    + '#sa-auto:checked~.sa-theme label[for=sa-auto],#sa-light:checked~.sa-theme label[for=sa-light],#sa-dark:checked~.sa-theme label[for=sa-dark]'
+    + '{background:var(--accent);color:#fff;}'
+    + '.sa-radio:focus-visible~.sa-theme{outline:2px solid var(--accent);outline-offset:2px;}'
+    + '@media (max-width:760px){.sa-theme~.doc{margin-top:40px;}}'
     + 'details.callout>summary,details.toc>summary{cursor:pointer;}details.toc:not([open])>summary{margin-bottom:0;}details.toc>ul{margin-top:.5em;}';
   var standaloneCssCache = null;
-  /** The styles with their dark rules also under prefers-color-scheme, each right after its own rule (the cascade
-      stays as it was), with the same weight or a hair more: :root[data-theme="dark"] → :root:not([data-theme="light"]). */
+  /** The styles with each dark rule copied right after itself (the cascade stays as it was), with the same weight or a
+      hair more (:where adds none): under prefers-color-scheme unless the reader picked «روشن», always when «تیره», and —
+      in a browser with no :has() — under prefers-color-scheme alone. */
   function autoThemeCss(css){
     var DARK = /(?::root|html)\[data-theme="dark"\]/g;
     var blocks = [], depth = 0, start = 0, quote = '';
@@ -5064,7 +5085,8 @@ if (typeof document !== 'undefined'){
       if (b.search(DARK) === -1) return b;
       var open = b.indexOf('{');
       if (/^\s*@/.test(b)) return b.slice(0, open + 1) + autoThemeCss(b.slice(open + 1, b.lastIndexOf('}'))) + '}';
-      return b + '@media (prefers-color-scheme:dark){' + b.replace(DARK, ':root:not([data-theme="light"])') + '}';
+      return b + '@media (prefers-color-scheme:dark){' + b.replace(DARK, SA_AUTO_DARK) + '}' + b.replace(DARK, SA_FORCED_DARK)
+        + '@supports not selector(:has(*)){@media (prefers-color-scheme:dark){' + b.replace(DARK, ':root:not([data-theme="light"])') + '}}';
     }).join('');
   }
   /** The diagrams of the page as each colour draws them: what is not drawn yet in one of the two. */
@@ -5154,7 +5176,8 @@ if (typeof document !== 'undefined'){
     markCover(clone);
     if (standaloneCssCache === null) standaloneCssCache = autoThemeCss(CSS) + STANDALONE_CSS;
     var doc = exportDocument(clone, title, { title: title, theme: 'light', ltr: state.ltr })
-      .replace(CSS, function(){ return standaloneCssCache; });
+      .replace(CSS, function(){ return standaloneCssCache; })
+      .replace('<main class="doc content">', function(){ return SA_THEME_SWITCH + '<main class="doc content">'; });
     var t = currentTab() || {};
     var base = typeof titleOverride === 'string' ? titleOverride : t.name || title || tabLabel(t, ta.value);
     return { doc: doc, name: (safeFileName(base) || 'note') + '.html' };

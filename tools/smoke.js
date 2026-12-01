@@ -1483,7 +1483,11 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('فایل مستقل: هیچ اسکریپت و on…ی ندارد', !/<script/i.test(x.doc) && ![...d.querySelectorAll('*')].some((el) => [...el.attributes].some((a) => /^on/i.test(a.name))));
     ok('فونت وزیرمتن داخل خود فایل است (base64)', /@font-face\{font-family:'Vazirmatn';src:url\(data:font\/woff2;base64,/.test(x.doc));
     ok('تیره و روشن از سیستم: data-theme ندارد و قواعد تیره زیر prefers-color-scheme هم هستند', !d.documentElement.hasAttribute('data-theme')
-      && /@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-theme="light"\]\)\{color-scheme:dark;/.test(x.doc));
+      && /@media \(prefers-color-scheme:dark\)\{\s*:root:where\(:not\(:has\(#sa-light:checked\)\)\):not\(\[data-theme="light"\]\)\{color-scheme:dark;/.test(x.doc));
+    const radios = [...d.querySelectorAll('input.sa-radio[name="sa-theme"]')].map((r) => r.id + (r.checked ? '*' : ''));
+    ok('سوییچ تم بی اسکریپت: خودکار (انتخاب‌شده)، روشن، تیره، هر کدام با برچسب', radios.join() === 'sa-auto*,sa-light,sa-dark'
+      && ['sa-auto', 'sa-light', 'sa-dark'].every((id) => d.querySelector('.sa-theme label[for="' + id + '"]')), radios);
+    ok('«تیره» تیره می کند حتی وقتی سیستم روشن است', /:root:where\(:has\(#sa-dark:checked\)\):not\(\[data-theme="light"\]\)\{color-scheme:dark;/.test(x.doc));
     const cs = [...d.querySelectorAll('details.callout')];
     ok('callout ها <details> اند: باز می ماند، «-» بسته شروع می شود', cs.length === 2 && cs[0].hasAttribute('open') && !cs[1].hasAttribute('open')
       && cs[0].firstElementChild.tagName === 'SUMMARY' && /یادداشت باز/.test(cs[0].firstElementChild.textContent) && /درون هشدار/.test(cs[1].textContent), cs.map((c) => c.outerHTML.slice(0, 80)));
@@ -1493,7 +1497,10 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('بی «ساخته‌شده با دفترچه»', !/ساخته‌شده با دفترچه|<footer/.test(x.doc));
     ok('یک «فایل HTML»: گزینهٔ جدای «فایل مستقل» نمانده', !doc.querySelector('[data-action="standalone"]') && !!doc.querySelector('#popExport [data-action="html"]'));
     const themed = win.mizkarStandalone.themeCss('/* don\'t */a{x:1}:root[data-theme="dark"] b{y:"}"}@media print{:root[data-theme="dark"] c{z:3}}');
-    ok('قاعدهٔ تیره کنار خودش زیر prefers-color-scheme تکرار می شود (داخل @media هم، و توضیحِ «don\'t» چیزی را به هم نمی ریزد)', themed === '/* don\'t */a{x:1}:root[data-theme="dark"] b{y:"}"}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) b{y:"}"}}@media print{:root[data-theme="dark"] c{z:3}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) c{z:3}}}', themed);
+    const AUTO = ':root:where(:not(:has(#sa-light:checked))):not([data-theme="light"])', FORCED = ':root:where(:has(#sa-dark:checked)):not([data-theme="light"])';
+    const copies = (r) => '@media (prefers-color-scheme:dark){' + AUTO + r + '}' + FORCED + r + '@supports not selector(:has(*)){@media (prefers-color-scheme:dark){:root:not([data-theme="light"])' + r + '}}';
+    ok('قاعدهٔ تیره کنار خودش سه بار تکرار می شود: خودکار، «تیره»، و بی :has() (داخل @media هم، و «don\'t» در توضیح چیزی را به هم نمی ریزد)',
+      themed === '/* don\'t */a{x:1}:root[data-theme="dark"] b{y:"}"}' + copies(' b{y:"}"}') + '@media print{:root[data-theme="dark"] c{z:3}' + copies(' c{z:3}') + '}', themed);
     // delivery: a computer downloads; a phone gets the share sheet with the file
     doc.getElementById('toast').textContent = '';
     doc.querySelector('#popExport [data-action="html"]').click(); await sleep(60);
