@@ -797,6 +797,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
   };
   let ctxLabels = tabCtx(jsonTabId);
   ok('منوی کلیک راست تب موقت: «نمایش به‌صورت…»', ctxLabels.some((l) => /نمایش به‌صورت/.test(l)), ctxLabels);
+  ok('لینک بی‌سرور در منوی تب است، نه در «خروجی»', ctxLabels.some((l) => /لینک بی‌سرور/.test(l)) && !doc.querySelector('#popExport [data-action="share"]'), ctxLabels);
   const fmtItem = [...doc.querySelectorAll('[data-ctx]')].find((b) => /نمایش به‌صورت/.test(b.textContent));
   fmtItem.click();
   await sleep(30);
@@ -819,6 +820,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
   doc.querySelector('.pane.out .ui-more').click();
   await sleep(20);
   ok('منوی «⋯» نمایش، روی متن موقت: «نمایش به‌صورت: متن ساده…»', menuNow().some((l) => /نمایش به‌صورت: متن ساده/.test(l)), menuNow());
+  ok('منوی «⋯»: «لینک بی‌سرور» کنار «فایل HTML»', menuNow().some((l) => /لینک بی‌سرور/.test(l)), menuNow());
   // slides: front matter transition, <!-- transition --> / <!-- _transition --> (Marp), `*` and `1)` lists step in one by one
   pasteText(['---', 'transition: slide', '---', '# عنوان', '', '---', '', '<!-- _transition: zoom -->', '', '## دوم', '', '* الف', '* ب', '', '- با هم', '- با هم', '',
     '---', '', '## سوم', '', '1) یک', '2) دو', '', '---', '', '<!-- transition: flip -->', '', '## چهارم', '', '<!-- یادداشت -->', '', '---', '', '## پنجم', ''].join('\n'));
@@ -1516,6 +1518,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('گوشی: پنجرهٔ اشتراک با همان فایل .html، همان لحظهٔ لمس', sharedInTap === 1 && shared.length === 1 && sf.name === 'گزارش مستقل.html' && sf.type === 'text/html', shared.length);
     win.matchMedia = mm0; delete win.navigator.share; delete win.navigator.canShare;
     ok('«همهٔ تب‌ها در یک فایل» دیگر در منو و فرمان‌ها نیست', !doc.querySelector('[data-action="html-all"]') && !/'html-all'/.test(app));
+    ok('«کپی کد HTML» و PDF «همهٔ تب‌ها» برداشته شدند', !doc.querySelector('[data-action="copy-html"]') && !/'copy-html'|'pdf-all'/.test(app) && !doc.getElementById('pdfScopeRow'));
     // a diagram nobody could draw stays as its text, still with no script
     inp.value = '# نمودار\n\n```mermaid\ngraph TD; A-->B\n```\n';
     inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(600);

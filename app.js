@@ -68,8 +68,6 @@ var CSS = [
   '.fnback{border:0;margin-inline-start:4px;}',
   '.content kbd{font-family:Inter,ui-monospace,monospace;font-size:.78em;padding:.1em .45em;border-radius:6px;border:1px solid var(--border-strong);border-bottom-width:2px;background:var(--soft);}',
   '.content mark{background:color-mix(in srgb,#facc15 45%,transparent);color:inherit;border-radius:3px;padding:0 2px;}',
-  '.tab-sec+.tab-sec{margin-top:2.6em;padding-top:1.6em;border-top:2px dashed var(--border);}',
-  '@media print{.tab-sec+.tab-sec{break-before:page;margin-top:0;padding-top:0;border-top:0;}}',
   '.toc{margin:1em 0 1.4em;padding:.9em 1.2em;background:var(--soft);border:1px solid var(--border);border-radius:14px;font-size:.92em;}',
   '.toc-title{font-weight:800;margin-bottom:.3em;font-size:.85em;color:var(--muted);letter-spacing:.02em;}',
   '.toc ul{margin:0;padding:0;list-style:none;}',
@@ -5027,10 +5025,6 @@ if (typeof document !== 'undefined'){
     if (!hasOutput()) return;
     copyToClipboard('', plainOutputText()).then(function(ok){ toast(ok ? 'متن خروجی کپی شد' : 'کپی انجام نشد', ok ? 'check' : 'x'); });
   }
-  function copyHtmlSource(){
-    if (!hasOutput()) return;
-    copyToClipboard('', cleanClone().innerHTML).then(function(ok){ toast(ok ? 'کد HTML کپی شد' : 'کپی انجام نشد', ok ? 'check' : 'x'); });
-  }
   /** The exported page around `clone`: the app's styles, the accent, size and width chosen here, print and maths styles. */
   function exportDocument(clone, title, o){
     return buildDocument(clone.innerHTML, o)
@@ -5117,9 +5111,9 @@ if (typeof document !== 'undefined'){
     Array.prototype.forEach.call(clone.querySelectorAll('img'), function(img){ var s = img.getAttribute('src'); if (map[s]) img.setAttribute('src', map[s]); });
   }
   /** The standalone page: `{ doc, name }`, or null on an empty page. Diagrams not drawn in a colour use the other one,
-      and with none at all their text stays as code. `titleOverride` names the file and the document (all tabs in one). */
-  function standaloneHtml(titleOverride){
-    if (typeof titleOverride !== 'string' && !hasOutput()) return null;
+      and with none at all their text stays as code. */
+  function standaloneHtml(){
+    if (!hasOutput()) return null;
     var clone = cleanClone();
     Array.prototype.forEach.call(clone.querySelectorAll('pre.mermaid'), function(n){
       var src = n.dataset.src || n.textContent;
@@ -5172,14 +5166,14 @@ if (typeof document !== 'undefined'){
       });
     });
     var h = clone.querySelector('h1,h2,h3,h4,h5,h6');
-    var title = typeof titleOverride === 'string' ? titleOverride : h ? h.textContent.trim() : '';
+    var title = h ? h.textContent.trim() : '';
     markCover(clone);
     if (standaloneCssCache === null) standaloneCssCache = autoThemeCss(CSS) + STANDALONE_CSS;
     var doc = exportDocument(clone, title, { title: title, theme: 'light', ltr: state.ltr })
       .replace(CSS, function(){ return standaloneCssCache; })
       .replace('<main class="doc content">', function(){ return SA_THEME_SWITCH + '<main class="doc content">'; });
     var t = currentTab() || {};
-    var base = typeof titleOverride === 'string' ? titleOverride : t.name || title || tabLabel(t, ta.value);
+    var base = t.name || title || tabLabel(t, ta.value);
     return { doc: doc, name: (safeFileName(base) || 'note') + '.html' };
   }
   function safeFileName(s){ return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '').trim().slice(0, 60); }
@@ -5219,10 +5213,9 @@ if (typeof document !== 'undefined'){
     else toast('فایل آماده است', 'check', { label: 'فرستادن', icon: 'send', run: share }, 30000);
     return 'share';
   }
-  /** The page as drawn right now, at once (the print fallbacks; all tabs once their diagrams are drawn): what
-      standaloneDeliver did, or '' with nothing to export. */
-  function exportHtml(titleOverride){
-    var x = standaloneHtml(titleOverride);
+  /** The page as drawn right now, at once (the print fallbacks): what standaloneDeliver did, or '' with nothing to export. */
+  function exportHtml(){
+    var x = standaloneHtml();
     return x ? standaloneDeliver(x, false) : '';
   }
   window.mizkarStandalone = { html: standaloneHtml, themeCss: autoThemeCss, file: standaloneFile };
@@ -5297,53 +5290,16 @@ if (typeof document !== 'undefined'){
     }
   }
   function printDoc(){
-    var all = state.pdf.scope === 'all' && tabs.length > 1;
-    if (!all && !hasOutput()) return;
+    if (!hasOutput()) return;
     if (window.self !== window.top){
-      if (all ? exportAllHtml() : exportHtml() === 'download') toast('چاپ در پیش‌نمایش مسدود است — فایل HTML را باز کن و Ctrl+P بزن', 'printer');
+      if (exportHtml() === 'download') toast('چاپ در پیش‌نمایش مسدود است — فایل HTML را باز کن و Ctrl+P بزن', 'printer');
       return;
     }
-    (all ? renderAllTabs() : Promise.resolve()).then(function(){
-      return currentTheme() === 'dark' ? processMermaid('light', null, false) : null;
-    }).then(function(){
+    Promise.resolve(currentTheme() === 'dark' ? processMermaid('light', null, false) : null).then(function(){
       preparePrint();
-      // the preview goes back to the current tab once the print dialog is done
-      if (all) window.addEventListener('afterprint', function(){ render(); }, { once: true });
       try { window.print(); }
-      catch(e){ if (exportHtml() === 'download') toast('گفتگوی چاپ باز نشد — فایل HTML را باز کن و Ctrl+P بزن', 'printer'); if (all) render(); }
+      catch(e){ if (exportHtml() === 'download') toast('گفتگوی چاپ باز نشد — فایل HTML را باز کن و Ctrl+P بزن', 'printer'); }
     });
-  }
-  /** Every non-empty tab rendered into the preview, one section each, with a contents list; resolves once diagrams are drawn. */
-  function renderAllTabs(){
-    syncActiveTab();
-    var list = tabs.filter(function(t){ return t.text.trim(); });
-    var parts = list.map(function(t, i){
-      var fmt = !t.fmt || t.fmt === 'auto' ? detectFormat(t.text) : t.fmt, html;
-      var text = t.text.length > RENDER_LIMIT && fmt !== 'json' ? t.text.slice(0, RENDER_LIMIT) : t.text;
-      try { html = renderFormat(fmt, text, opts()); } catch(e){ html = '<div class="errbox">⚠ خطای رندر: ' + escapeHtml(e.message) + '</div>'; }
-      var title = tabLabel(t);
-      return '<section class="tab-sec" id="tab-sec-' + (i + 1) + '">' + (/^<h[12][ >]/.test(html) && !t.name ? '' : '<h1 dir="' + (textDir(title) || 'auto') + '">' + escapeHtml(title) + '</h1>') + html + '</section>';
-    });
-    var toc = list.length > 2 ? '<nav class="toc"><div class="toc-title">فهرست</div><ul>' + list.map(function(t, i){
-      var title = tabLabel(t);
-      return '<li><a href="#tab-sec-' + (i + 1) + '" dir="' + (textDir(title) || 'auto') + '">' + faNum(i + 1) + '. ' + escapeHtml(title) + '</a></li>';
-    }).join('') + '</ul></nav>' : '';
-    zoomWrap.classList.remove('is-empty');
-    zoomWrap.innerHTML = toc + parts.join('');
-    decorateCode();
-    decorateElements();
-    processMath();
-    return processMermaid(currentTheme(), null, false).catch(function(){});
-  }
-  function exportAllHtml(){
-    if (tabs.length < 2){ standaloneFile(); return true; }
-    renderAllTabs().then(function(){
-      return Promise.all(standaloneMissing().map(function(m){ return mermaidSvg(m.src, m.theme); })).catch(function(){});
-    }).then(function(){
-      exportHtml('همهٔ تب‌ها (' + faNum(tabs.filter(function(t){ return t.text.trim(); }).length) + ')');
-      render();
-    });
-    return true;
   }
 
   /* --- PNG snapshot: the element is drawn through an SVG <foreignObject> with the document styles inlined --- */
@@ -6454,6 +6410,7 @@ if (typeof document !== 'undefined'){
       t.nb ? false : ['grid', 'نمایش به‌صورت…', '', function(){ switchTab(id); if (window.nbFmtMenuAt) setTimeout(function(){ window.nbFmtMenuAt(x, y); }, 0); }, !t.text.trim()],
       t.src && window.nbShareRefresh ? ['redo', 'بررسی نسخهٔ تازهٔ این متن اشتراکی', '', function(){ window.nbShareRefresh(id); }] : false,
       t.src && window.nbCopyShareLink ? ['link', 'کپی لینک اشتراک', '', function(){ window.nbCopyShareLink(id); }] : false,
+      ['link', 'لینک بی‌سرور (متن داخل لینک)', '', function(){ if (id !== activeTab) switchTab(id); shareLink(); }, !t.text.trim()],
       null,
       ['x', 'بستن', 'Alt W', function(){ closeTab(id); }, t.pinned],
       ['x', 'بستن بقیه', '', function(){ closeManyTabs(false, [id], id); }, !others],
@@ -7083,9 +7040,6 @@ if (typeof document !== 'undefined'){
   var pdfModal = $('pdfModal');
   function syncPdfUi(){
     var p = state.pdf;
-    if (p.scope !== 'all' || tabs.length < 2) p.scope = 'tab';
-    $('pdfScopeRow').style.display = tabs.length < 2 ? 'none' : '';
-    $('pdfScopeAll').textContent = 'همهٔ تب‌ها (' + faNum(tabs.length) + ')';
     Array.prototype.forEach.call(pdfModal.querySelectorAll('.seg[data-pdf]'), function(seg){
       Array.prototype.forEach.call(seg.children, function(b){ b.setAttribute('aria-pressed', String(b.dataset.v === p[seg.dataset.pdf])); });
     });
@@ -7106,8 +7060,7 @@ if (typeof document !== 'undefined'){
     pdfModal.hidden = false;
     pdfModal.querySelector('[data-action="pdf-go"]').focus();
   }
-  /** The all-tabs scope lasts for one PDF only, so a later Ctrl+P prints just the current tab again. */
-  function closePdf(){ pdfModal.hidden = true; state.pdf.scope = 'tab'; }
+  function closePdf(){ pdfModal.hidden = true; }
   pdfModal.addEventListener('click', function(e){
     var b = e.target.closest('.seg[data-pdf] > button');
     if (b){ state.pdf[b.parentNode.dataset.pdf] = b.dataset.v; syncPdfUi(); saveState(); return; }
@@ -7149,13 +7102,11 @@ if (typeof document !== 'undefined'){
       toast('پاک شد — Ctrl+Z برمی‌گرداند', 'trash');
     } },
     'pdf': { label: 'خروجی PDF…', icon: 'printer', kw: 'pdf print export', run: function(){ openPdf(); } },
-    'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ var scope = state.pdf.scope; closePdf(); state.pdf.scope = scope; printDoc(); state.pdf.scope = 'tab'; } },
+    'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ closePdf(); printDoc(); } },
     'pdf-close': { label: 'بستن', icon: 'x', hidden: true, run: closePdf },
     'html': { label: 'فایل HTML (گوشی: اشتراک، کامپیوتر: دانلود)', icon: 'download', kw: 'html export save file telegram share فایل تلگرام اشتراک', run: standaloneFile },
-    'pdf-all': { label: 'همهٔ تب‌ها در یک PDF…', icon: 'printer', kw: 'pdf print all tabs batch', run: function(){ state.pdf.scope = 'all'; openPdf(); } },
     'copy-rich': { label: 'کپی خروجی با قالب‌بندی', icon: 'copy', kw: 'copy word docs', run: copyRich },
     'copy-text': { label: 'کپی متن ساده خروجی', icon: 'text', kw: 'copy text', run: copyText },
-    'copy-html': { label: 'کپی کد HTML خروجی', icon: 'code', kw: 'copy html source', run: copyHtmlSource },
     'theme': { label: 'تم: خودکار / روشن / تیره', icon: 'moon', kw: 'theme dark light auto system تم تیره روشن خودکار', run: function(){
       var next = nextThemeMode();
       setThemeMode(next, true);
@@ -7232,7 +7183,7 @@ if (typeof document !== 'undefined'){
     'cmp-edit': { label: 'ورودی‌ها', icon: 'pen', hidden: true, run: function(){ $('cmpInputs').hidden = !$('cmpInputs').hidden; } },
     'cmp-next': { label: 'تفاوت بعدی', icon: 'up', hidden: true, run: function(){ cmpGo(cmpState.idx + 1); } },
     'cmp-prev': { label: 'تفاوت قبلی', icon: 'up', hidden: true, run: function(){ cmpGo(cmpState.idx - 1); } },
-    'share': { label: 'لینک اشتراک (متن داخل خود لینک)', icon: 'link', kw: 'share link url', run: shareLink },
+    'share': { label: 'لینک بی‌سرور (متن داخل خود لینک)', icon: 'link', kw: 'share link url', run: shareLink },
     'convert': { label: 'تبدیل فرمت…', icon: 'swap', kw: 'convert', hidden: true, run: openConversions },
     'history': { label: 'متن‌های اخیر', icon: 'clock', kw: 'history recent', run: function(){ drawHistory(); togglePop('popHistory'); } },
     'history-clear': { label: 'پاک کردن تاریخچه', icon: 'trash', hidden: true, run: function(){ historySave([]); try { localStorage.removeItem(HISTORY_KEY); } catch(e){} histQuery = ''; drawHistory(); toast('تاریخچه پاک شد', 'trash'); } },
@@ -15767,6 +15718,7 @@ function nbCommitMessage(list){
           { label: 'ارائه (اسلاید)', act: act('present') },
           { label: 'تبدیل فرمت…', act: act('convert') },
           { label: 'فایل HTML (برای تلگرام)', act: act('html') },
+          { label: 'لینک بی‌سرور (متن داخل لینک)', act: act('share') },
           { label: 'بررسی نسخهٔ تازهٔ این متن اشتراکی', hide: !(currentTab() && currentTab().src), act: function(){ nbShareRefresh(); } },
           { label: 'کپی لینک اشتراک', hide: !(currentTab() && currentTab().src), act: function(){ nbCopyShareLink(); } },
           { label: 'نمایش به‌صورت: ' + (FMT_LABELS[renderedFmt] || renderedFmt) + (state.fmt === 'auto' ? ' (خودکار)' : '') + '…', hide: !nbFmtShowable(), act: function(){

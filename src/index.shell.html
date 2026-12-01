@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl" data-skin="m3">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2.73">
+<meta name="app-version" content="2.74">
 <script>if(/Android/i.test(navigator.userAgent))document.documentElement.classList.add('nb-android')</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -146,8 +146,6 @@
     <div class="pop-wrap">
       <button class="btn-primary" type="button" data-action="export-menu" id="btnExport" aria-haspopup="menu" aria-expanded="false"><svg class="i"><use href="#i-download"/></svg><span class="bp-label">خروجی</span><svg class="i chev"><use href="#i-chev"/></svg></button>
       <div class="pop" id="popExport" role="menu">
-        <button class="mi" type="button" role="menuitem" data-action="share"><svg class="i"><use href="#i-link"/></svg><span>لینک اشتراک<small>متن داخل خود لینک است — بدون سرور</small></span></button>
-        <div class="mi-sep"></div>
         <button class="mi" type="button" role="menuitem" data-action="pdf"><svg class="i"><use href="#i-printer"/></svg><span>PDF…<small>کاغذ، حاشیه، شمارهٔ صفحه، جلد</small></span><kbd>Ctrl P</kbd></button>
         <button class="mi" type="button" role="menuitem" data-action="html"><svg class="i"><use href="#i-download"/></svg><span>فایل HTML<small>بی اسکریپت، با فونت؛ گوشی: اشتراک (تلگرام)، کامپیوتر: دانلود</small></span><kbd>Ctrl S</kbd></button>
         <div class="mi-sep"></div>
@@ -156,8 +154,6 @@
         <div class="mi-sep"></div>
         <button class="mi" type="button" role="menuitem" data-action="png-copy"><svg class="i"><use href="#i-image"/></svg><span>کپی تصویر<small>برای چسباندن در تلگرام و پیام‌رسان‌ها</small></span></button>
         <button class="mi" type="button" role="menuitem" data-action="png-download"><svg class="i"><use href="#i-download"/></svg><span>دانلود تصویر PNG</span></button>
-        <div class="mi-sep"></div>
-        <button class="mi" type="button" role="menuitem" data-action="copy-html"><svg class="i"><use href="#i-code"/></svg><span>کپی کد HTML</span></button>
       </div>
     </div>
   </div>
@@ -300,7 +296,6 @@
     </div>
     <div class="modal-body">
       <div class="pdf-opts">
-        <div class="pop-row" id="pdfScopeRow"><span>محتوا</span><div class="seg" data-pdf="scope"><button type="button" data-v="tab">تب فعلی</button><button type="button" data-v="all" id="pdfScopeAll">همهٔ تب‌ها</button></div></div>
         <div class="pop-row"><span>اندازهٔ کاغذ</span><div class="seg" data-pdf="paper"><button type="button" data-v="a4">A4</button><button type="button" data-v="a5">A5</button><button type="button" data-v="letter">Letter</button></div></div>
         <div class="pop-row"><span>جهت صفحه</span><div class="seg" data-pdf="orient"><button type="button" data-v="portrait">عمودی</button><button type="button" data-v="landscape">افقی</button></div></div>
         <div class="pop-row"><span>حاشیه</span><div class="seg" data-pdf="margin"><button type="button" data-v="s">کم</button><button type="button" data-v="m">معمولی</button><button type="button" data-v="l">زیاد</button></div></div>
