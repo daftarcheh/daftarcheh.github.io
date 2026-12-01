@@ -1469,6 +1469,50 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('بستن تب لینک: نشانی مال تبی است که جلو آمد', !doc.querySelector('[data-tab="' + linkTab + '"]') && win.location.hash !== '#g=me/' + aid && win.location.hash === win.mizkarAddress.want(), [activeId(), win.location.hash.slice(0, 12)]);
     ok('«باز کردن در تب تازه» لینکِ این تب را با خود نمی برد', /'\?note=' \+ encodeURIComponent\(path\);/.test(app));
   }
+  { // «فایل مستقل»: the reading view as one HTML file, no script, theme from the system
+    for (let i = 0; i < 4 && nbu.closeTopLayer(); i++) await sleep(10);
+    win.mizkarTemp.blank(); await sleep(30);
+    const inp = doc.getElementById('input');
+    inp.value = ['# گزارش مستقل', '', 'مقدمه با **متن پررنگ**.', '', '## بخش اول', 'متن یک.', '', '> [!note] یادداشت باز', '> درون یادداشت.', '',
+      '## بخش دوم', '> [!warning]- هشدار بسته', '> درون هشدار.', '', '### زیربخش', 'متن.', '', '## بخش سوم', 'پایان.'].join('\n');
+    inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(400);
+    const appCallout = doc.querySelector('#zoomWrap .callout-warning');
+    ok('«[!warning]-»: در خود برنامه عنوان بی «-» و data-fold دارد', appCallout && appCallout.getAttribute('data-fold') === '-' && !/^\S*\s*-/.test(appCallout.querySelector('.callout-title').textContent.replace(/^\S+\s/, '')), appCallout && appCallout.outerHTML.slice(0, 160));
+    const x = win.mizkarStandalone.html();
+    const d = new JSDOM(x.doc).window.document;
+    ok('فایل مستقل: هیچ اسکریپت و on…ی ندارد', !/<script/i.test(x.doc) && ![...d.querySelectorAll('*')].some((el) => [...el.attributes].some((a) => /^on/i.test(a.name))));
+    ok('فونت وزیرمتن داخل خود فایل است (base64)', /@font-face\{font-family:'Vazirmatn';src:url\(data:font\/woff2;base64,/.test(x.doc));
+    ok('تیره و روشن از سیستم: data-theme ندارد و قواعد تیره زیر prefers-color-scheme هم هستند', !d.documentElement.hasAttribute('data-theme')
+      && /@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-theme="light"\]\)\{color-scheme:dark;/.test(x.doc));
+    const cs = [...d.querySelectorAll('details.callout')];
+    ok('callout ها <details> اند: باز می ماند، «-» بسته شروع می شود', cs.length === 2 && cs[0].hasAttribute('open') && !cs[1].hasAttribute('open')
+      && cs[0].firstElementChild.tagName === 'SUMMARY' && /یادداشت باز/.test(cs[0].firstElementChild.textContent) && /درون هشدار/.test(cs[1].textContent), cs.map((c) => c.outerHTML.slice(0, 80)));
+    const tocLinks = [...d.querySelectorAll('details.toc a')];
+    ok('فهرست مطالب با لینک داخلی، پیش از بخش اول', tocLinks.length === 4 && tocLinks.every((a) => d.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)))) && d.querySelector('details.toc').nextElementSibling.tagName === 'H2', tocLinks.map((a) => a.getAttribute('href')));
+    ok('نام فایل از عنوان', x.name === 'گزارش مستقل.html', x.name);
+    ok('بی «ساخته‌شده با دفترچه»', !/ساخته‌شده با دفترچه|<footer/.test(x.doc));
+    const themed = win.mizkarStandalone.themeCss('/* don\'t */a{x:1}:root[data-theme="dark"] b{y:"}"}@media print{:root[data-theme="dark"] c{z:3}}');
+    ok('قاعدهٔ تیره کنار خودش زیر prefers-color-scheme تکرار می شود (داخل @media هم، و توضیحِ «don\'t» چیزی را به هم نمی ریزد)', themed === '/* don\'t */a{x:1}:root[data-theme="dark"] b{y:"}"}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) b{y:"}"}}@media print{:root[data-theme="dark"] c{z:3}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) c{z:3}}}', themed);
+    // delivery: a computer downloads; a phone gets the share sheet with the file
+    doc.getElementById('toast').textContent = '';
+    doc.querySelector('#popExport [data-action="standalone"]').click(); await sleep(60);
+    ok('کامپیوتر: فایل دانلود می شود', /دانلود شد.*تلگرام/.test(doc.getElementById('toast').textContent), doc.getElementById('toast').textContent);
+    const mm0 = win.matchMedia, shared = [];
+    win.matchMedia = (q) => (/pointer: coarse/.test(q) ? { matches: true, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){} } : mm0(q));
+    Object.defineProperty(win.navigator, 'canShare', { value: () => true, configurable: true, writable: true });
+    Object.defineProperty(win.navigator, 'share', { value: (o) => { shared.push(o); return Promise.resolve(); }, configurable: true, writable: true });
+    doc.querySelector('#popExport [data-action="standalone"]').click();
+    const sharedInTap = shared.length;
+    await sleep(60);
+    const sf = shared[0] && shared[0].files[0];
+    ok('گوشی: پنجرهٔ اشتراک با همان فایل .html، همان لحظهٔ لمس', sharedInTap === 1 && shared.length === 1 && sf.name === 'گزارش مستقل.html' && sf.type === 'text/html', shared.length);
+    win.matchMedia = mm0; delete win.navigator.share; delete win.navigator.canShare;
+    // a diagram nobody could draw stays as its text, still with no script
+    inp.value = '# نمودار\n\n```mermaid\ngraph TD; A-->B\n```\n';
+    inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(600);
+    const xm = win.mizkarStandalone.html();
+    ok('نمودارِ رسم‌نشده: متنش می ماند و باز هم اسکریپتی نیست', !/<script/i.test(xm.doc) && /graph TD; A--&gt;B/.test(xm.doc), xm.doc.length);
+  }
   { // a page opened with a link: the link stays (the tab is restored before the link is read); a reload does not fetch again
     const sid = 'cc11dd22ee33ff44aa55bb66cc77dd88';
     rawGists.set(sid, '# شروع\nنسخهٔ یک\n');
