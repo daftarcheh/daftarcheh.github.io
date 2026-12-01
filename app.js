@@ -7152,7 +7152,6 @@ if (typeof document !== 'undefined'){
     'pdf-go': { label: 'ساخت مستقیم PDF با تنظیمات فعلی', icon: 'printer', kw: 'pdf print', run: function(){ var scope = state.pdf.scope; closePdf(); state.pdf.scope = scope; printDoc(); state.pdf.scope = 'tab'; } },
     'pdf-close': { label: 'بستن', icon: 'x', hidden: true, run: closePdf },
     'html': { label: 'فایل HTML (گوشی: اشتراک، کامپیوتر: دانلود)', icon: 'download', kw: 'html export save file telegram share فایل تلگرام اشتراک', run: standaloneFile },
-    'html-all': { label: 'همهٔ تب‌ها در یک فایل HTML', icon: 'download', kw: 'html export all tabs batch', run: function(){ syncActiveTab(); if (!tabs.some(function(t){ return t.text.trim(); })){ toast('خروجی‌ای وجود ندارد — اول متنی وارد کنید', 'x'); return; } exportAllHtml(); } },
     'pdf-all': { label: 'همهٔ تب‌ها در یک PDF…', icon: 'printer', kw: 'pdf print all tabs batch', run: function(){ state.pdf.scope = 'all'; openPdf(); } },
     'copy-rich': { label: 'کپی خروجی با قالب‌بندی', icon: 'copy', kw: 'copy word docs', run: copyRich },
     'copy-text': { label: 'کپی متن ساده خروجی', icon: 'text', kw: 'copy text', run: copyText },

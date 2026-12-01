@@ -1515,16 +1515,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     const sf = shared[0] && shared[0].files[0];
     ok('گوشی: پنجرهٔ اشتراک با همان فایل .html، همان لحظهٔ لمس', sharedInTap === 1 && shared.length === 1 && sf.name === 'گزارش مستقل.html' && sf.type === 'text/html', shared.length);
     win.matchMedia = mm0; delete win.navigator.share; delete win.navigator.canShare;
-    // all tabs in one file: the same kind of file, named for all of them
-    const readFile = (f) => new Promise((r) => { const fr = new win.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(f); });
-    const got = [], click0 = win.HTMLAnchorElement.prototype.click, url0 = win.URL.createObjectURL;
-    win.URL.createObjectURL = (b) => { got.push({ blob: b }); return 'blob:test'; };
-    win.HTMLAnchorElement.prototype.click = function(){ if (this.download) got[got.length - 1].name = this.download; };
-    doc.querySelector('#popExport [data-action="html-all"]').click(); await until(() => got.some((g) => g.name), 3000);
-    const all = got.find((g) => g.name);
-    const allText = all ? await readFile(all.blob) : '';
-    win.HTMLAnchorElement.prototype.click = click0; win.URL.createObjectURL = url0;
-    ok('همهٔ تب‌ها در یک فایل: همان فایل بی اسکریپت', all && /^همهٔ تب‌ها \(/.test(all.name) && !/<script/i.test(allText) && /prefers-color-scheme:dark/.test(allText) && /گزارش مستقل/.test(allText), all && all.name);
+    ok('«همهٔ تب‌ها در یک فایل» دیگر در منو و فرمان‌ها نیست', !doc.querySelector('[data-action="html-all"]') && !/'html-all'/.test(app));
     // a diagram nobody could draw stays as its text, still with no script
     inp.value = '# نمودار\n\n```mermaid\ngraph TD; A-->B\n```\n';
     inp.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(600);
