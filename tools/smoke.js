@@ -117,7 +117,8 @@ const makeDom = (url, more) => new JSDOM(html, {
   beforeParse(win){
     if (more) more(win);
     win.__APP__ = () => win.eval(app);
-    const db = new Map();
+    // `__idbShared` (set in `more`): pages of one browser share the store, and like IndexedDB it hands out copies
+    const db = win.__idbShared || new Map(), copy = win.__idbShared ? (v) => (v === undefined ? v : structuredClone(v)) : (v) => v;
     win.indexedDB = {
       open(){
         const rq = { result: null, onsuccess: null, onerror: null, onupgradeneeded: null };
@@ -130,12 +131,13 @@ const makeDom = (url, more) => new JSDOM(html, {
               const m = db.get(store), tx = { oncomplete: null, onerror: null, error: null };
               const rq2 = (result) => { const r = { result, onsuccess: null, onerror: null }; setTimeout(() => r.onsuccess && r.onsuccess({ target: r }), 0); return r; };
               tx.objectStore = () => ({
-                get: (k) => rq2(m.get(k)),
+                get: (k) => rq2(copy(m.get(k))),
                 getAll: () => rq2([...m.values()]),
                 count: () => rq2(m.size),
                 openCursor: () => rq2(null),
                 delete: (k) => { m.delete(k); setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return rq2(undefined); },
-                put: (v, k) => { m.set(k, v); setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return rq2(k); }
+                // `__afterPut`: a step that lands between a write and its commit (a key pressed meanwhile)
+                put: (v, k) => { m.set(k, copy(v)); if (win.__afterPut){ const f = win.__afterPut; win.__afterPut = null; setTimeout(f, 0); } setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return rq2(k); }
               });
               return tx;
             },
@@ -168,6 +170,8 @@ const makeDom = (url, more) => new JSDOM(html, {
       if (String(url).startsWith('https://api.github.com')) return Promise.resolve(handleApi((init && init.method) || 'GET', String(url), init && init.body));
       return Promise.resolve({ ok: false, status: 404, headers: { get: () => 'text/plain' }, json: () => Promise.resolve({}), text: () => Promise.resolve('') });
     };
+    const realFetch = win.fetch;   // `__delay`: a slow network, for a pull or push that takes a while
+    win.fetch = (url, init) => win.__delay ? new Promise((r) => setTimeout(r, win.__delay)).then(() => realFetch(url, init)) : realFetch(url, init);
     win.console = console;
     const { TextEncoder, TextDecoder } = require('util');
     win.TextEncoder = TextEncoder;
@@ -1556,6 +1560,457 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('باز کردن تازهٔ همان لینک: نسخهٔ تازه در همان تب', /نسخهٔ دو/.test(w4.document.getElementById('input').value) && w4.document.querySelectorAll('#tabsList .tab').length === n2
       && w4.location.hash === '#g=me/' + sid, w4.document.querySelectorAll('#tabsList .tab').length);
     w4.close();
+  }
+  { // two pages of the app on one store (a link opened in a new tab beside an old one): an older copy never wins
+    const shared = new Map(), path = 'روزانه/امروز.md';
+    const boot = async (more) => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; if (more) more(w); }); await sleep(900); return d.window; };
+    const typeIn = (w, text) => { const el = w.document.getElementById('input'); el.value = text; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const wa = await boot();
+    wa.mizkarNotebook.ui.write(path, '# امروز\nقدیمی\n');
+    wa.mizkarNotebook.ui.open(path); await sleep(300);
+    const oldState = wa.localStorage.getItem('mz2-state');
+    const wb = await boot();
+    wb.mizkarNotebook.ui.open(path); await sleep(100);
+    typeIn(wb, '# امروز\nقدیمی\nتازه از تب دوم\n');
+    await sleep(1800);
+    // the old page heard nothing (no BroadcastChannel here) and saves another note
+    wa.mizkarNotebook.ui.write('n/دیگر.md', '# دیگر\n'); await sleep(300);
+    const stored = (shared.get('notes').get('all:local').files || []).find((f) => f.path === path);
+    ok('دو صفحه روی یک حافظه: صفحهٔ قدیمی یادداشت تازهٔ صفحهٔ دیگر را با نسخهٔ قدیمی عوض نکرد', stored && /تازه از تب دوم/.test(stored.text) && shared.get('notes').get('all:local').files.some((f) => f.path === 'n/دیگر.md'), stored && stored.text);
+    ok('و صفحهٔ قدیمی نسخهٔ تازه را گرفت و نشانش می دهد', /تازه از تب دوم/.test(wa.mizkarNotebook.files[path].text) && /تازه از تب دوم/.test(wa.document.getElementById('input').value));
+    // the old page closed last: its tab list is the one kept, with its old copy in the editor
+    const early = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; w.localStorage.setItem('mz2-state', oldState); }).window;
+    ok('پیش از بالا آمدن دفترچه، تب یادداشت فقط خواندنی است (متن فهرست تب شاید قدیمی باشد)', early.document.getElementById('input').readOnly === true);
+    await sleep(900);
+    ok('و بعدش نوشتنی', early.document.getElementById('input').readOnly === false);
+    early.close();
+    const wc = await boot((w) => w.localStorage.setItem('mz2-state', oldState));
+    await sleep(300);
+    ok('صفحهٔ تازه با فهرست تب صفحهٔ قدیمی: ویرایشگر یادداشت را از حافظه نشان می دهد، نه نسخهٔ قدیمی', /تازه از تب دوم/.test(wc.document.getElementById('input').value) && !wc.mizkarNotebook.files[path].dirty === !stored.dirty, wc.document.getElementById('input').value);
+    // typing the page could not save before it closed: its tab is newer than the store, and wins
+    typeIn(wc, '# امروز\nقدیمی\nتازه از تب دوم\nآخرین تایپ\n');
+    await sleep(700);                      // the tab list is saved (0.4 s), the note not yet (1.5 s), and the page goes
+    const lastState = wc.localStorage.getItem('mz2-state');
+    wc.close();
+    ok('(پیش‌شرط: یادداشت در حافظه هنوز تایپ آخر را ندارد)', !/آخرین تایپ/.test(shared.get('notes').get('all:local').files.find((f) => f.path === path).text));
+    const wd = await boot((w) => w.localStorage.setItem('mz2-state', lastState));
+    await sleep(300);
+    ok('تایپی که پیش از بستن به حافظه نرسید: تب جدیدتر است و می ماند', /آخرین تایپ/.test(wd.document.getElementById('input').value) && /آخرین تایپ/.test(wd.mizkarNotebook.files[path].text), wd.document.getElementById('input').value);
+    // the old page saves during the other one's typing pause (before its 1.5 s save): the typing still wins
+    typeIn(wb, '# امروز\nدر مکث تایپ\n');
+    wa.mizkarNotebook.ui.write('n/سوم.md', '# سوم\n'); await sleep(1800);
+    wa.dispatchEvent(new wa.Event('focus')); await sleep(200);
+    wa.mizkarNotebook.ui.write('n/چهارم.md', '# چهارم\n'); await sleep(300);
+    const after = shared.get('notes').get('all:local').files.find((f) => f.path === path);
+    ok('ذخیرهٔ صفحهٔ قدیمی وسط مکث تایپ صفحهٔ دیگر: تایپ ماند و صفحهٔ قدیمی هم گرفتش', /در مکث تایپ/.test(after.text) && /در مکث تایپ/.test(wa.mizkarNotebook.files[path].text), [after.text, wa.mizkarNotebook.files[path].text]);
+    [wa, wb, wd].forEach((w) => w.close());
+  }
+  { // the same, at the awkward moments: a pull or push under way, a key between write and commit, a read in flight
+    const shared = new Map(), path = 'n/x.md';
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(900); return d.window; };
+    const typeIn = (w, text) => { const el = w.document.getElementById('input'); el.value = text; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const storedText = (p) => ((shared.get('notes').get('all:local').files || []).find((f) => f.path === p) || {}).text;
+    const wa = await boot();
+    wa.mizkarNotebook.ui.write(path, 'v1\n'); await sleep(300);
+    const wb = await boot();
+    wb.mizkarNotebook.ui.open(path); await sleep(100);
+    typeIn(wb, 'v1\nB typed\n'); await sleep(1800);
+    wa.mizkarNotebook.busy = true;                       // A is pulling or sending, and saves meanwhile
+    wa.mizkarNotebook.ui.write('n/other.md', 'o\n'); await sleep(300);
+    wa.mizkarNotebook.busy = false;
+    await sleep(2500);
+    wa.mizkarNotebook.ui.write('n/third.md', 't\n'); await sleep(300);
+    ok('صفحه وسط ارسال/دریافت ذخیره کرد: تغییر صفحهٔ دیگر بعدش گرفته شد و ذخیرهٔ بعدی برش نگرداند', /B typed/.test(wa.mizkarNotebook.files[path].text) && /B typed/.test(storedText(path)), [wa.mizkarNotebook.files[path].text, storedText(path)]);
+    // a key pressed between the write and its commit is not mistaken for what the store holds
+    wa.mizkarNotebook.ui.open(path); await sleep(100);
+    typeIn(wa, 'v1\nB typed\na\n');
+    wa.__afterPut = () => typeIn(wa, 'v1\nB typed\na\nb\n');
+    await sleep(1700);
+    wb.mizkarNotebook.ui.write('n/other.md', 'o2\n'); await sleep(300);
+    await sleep(1700);
+    ok('کلیدی بین نوشتن و ثبت: متن آخر ماند، در ویرایشگر و در حافظه', /a\nb\n$/.test(wa.document.getElementById('input').value) && /a\nb\n$/.test(storedText(path)), [wa.document.getElementById('input').value, storedText(path)]);
+    // a save that starts while the read of the other tab's save is still in flight
+    typeIn(wb, 'v1\nB typed\na\nb\nB again\n'); await sleep(1800);
+    wa.dispatchEvent(new wa.Event('focus'));
+    wa.mizkarNotebook.ui.write('n/fourth.md', 'f\n'); await sleep(300);
+    wb.dispatchEvent(new wb.Event('focus')); await sleep(200);
+    ok('ذخیره وسط خواندن تغییر صفحهٔ دیگر: نسخهٔ قدیمی نوشته نشد', /B again/.test(storedText(path)) && /B again/.test(wb.document.getElementById('input').value) && /B again/.test(wa.mizkarNotebook.files[path].text), [storedText(path), wb.document.getElementById('input').value]);
+    [wa, wb].forEach((w) => w.close());
+  }
+  { // one tab pulled another device's change, the other typed on the older copy: the send keeps both
+    const shared = new Map(), X = 'n/x-sync.md';
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(900); return d.window; };
+    const typeIn = (w, text) => { const el = w.document.getElementById('input'); el.value = text; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const P = await boot();
+    P.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    P.mizkarNotebook.ui.write(X, 'v1\n'); await sleep(300);
+    await P.mizkarNotebook.ui.push({}); await sleep(300);
+    const T = await boot();
+    await sleep(2500);
+    T.mizkarNotebook.lastPull = P.mizkarNotebook.lastPull = Date.now() + 3600e3;
+    putRemote(X, 'v1\nremote line\n'); bumpRemote('other device');
+    T.mizkarNotebook.ui.open(X); await sleep(100);
+    typeIn(T, 'v1\nT typed\n');
+    await P.mizkarNotebook.ui.pull({ quiet: true }); await sleep(300);
+    T.dispatchEvent(new T.Event('focus')); await sleep(2100);
+    P.dispatchEvent(new P.Event('focus')); await sleep(300);
+    await P.mizkarNotebook.ui.push({});
+    const remoteText = repo.files.get(X).text;
+    ok('دو تب، یکی دریافت کرد و دیگری روی نسخهٔ قدیمی تایپ کرد: ارسال هر دو را نگه داشت', /remote line/.test(remoteText) && /T typed/.test(remoteText), remoteText);
+    [P, T].forEach((w) => w.close());
+    // one page, the branch moved, and the pull before the send fails on that note: nothing is sent over it
+    const Y = 'n/y-sync.md', Q = await boot();
+    Q.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    Q.mizkarNotebook.ui.write(Y, 'v1\n'); await sleep(300);
+    await Q.mizkarNotebook.ui.push({});
+    Q.mizkarNotebook.lastPull = Date.now() + 3600e3;
+    Q.mizkarNotebook.ui.write(Y, 'v1\nQ typed\n'); await sleep(400);
+    putRemote(Y, 'v1\nremote line\n'); bumpRemote('other device');
+    let failOnce = true; const of = Q.fetch;
+    Q.fetch = (u, i) => { if (failOnce && /\/contents\/n\/y-sync\.md/.test(String(u)) && !(i && i.method && i.method !== 'GET')){ failOnce = false; return Promise.reject(new TypeError('Failed to fetch')); } return of(u, i); };
+    const sent = await Q.mizkarNotebook.ui.push({});
+    ok('دریافتِ پیش از ارسال شکست خورد: یادداشت روی نسخهٔ تازهٔ مخزن فرستاده نشد', !sent && /remote line/.test(repo.files.get(Y).text) && Q.mizkarNotebook.files[Y].dirty, repo.files.get(Y).text);
+    const again = await Q.mizkarNotebook.ui.push({ loud: true });
+    ok('و ارسال بعدی هر دو را نگه داشت', again && /remote line/.test(repo.files.get(Y).text) && /Q typed/.test(repo.files.get(Y).text), repo.files.get(Y).text);
+    Q.close();
+  }
+  { // a secret note's tab comes back locked and the passphrase prompt is cancelled: its empty editor is not for typing
+    const shared = new Map(), X = 'n/secret-lock.md';
+    const boot = async (ls) => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; if (ls) for (const [k, v] of ls) w.localStorage.setItem(k, v); }); await sleep(1200); return d.window; };
+    const P = await boot();
+    const cipher = await P.mizkarNotebook.ui.encryptText('the real secret body\n', 'pw');
+    P.mizkarNotebook.ui.write(X, 'tmp'); await sleep(50);
+    Object.assign(P.mizkarNotebook.files[X], { sha: 'x', enc: true, text: cipher, base: cipher, plain: null, basePlain: null, dirty: false, remote: true, isNew: false });
+    P.mizkarNotebook.ui.write('n/other-lock.md', 'x'); await sleep(600);
+    const st = Object.assign(JSON.parse(P.localStorage.getItem('mz2-state') || '{}'), { text: '', activeTab: 'tx', tabs: [{ id: 'tx', text: '', fmt: 'markdown', nb: X, secret: true }] });
+    P.close();
+    const Q = await boot([['mz2-state', JSON.stringify(st)]]);
+    await sleep(500);
+    const cancel = [...Q.document.querySelectorAll('[data-nb-mini-close]')].pop();
+    if (cancel) cancel.click();
+    await sleep(200);
+    const box = Q.document.getElementById('input');
+    ok('یادداشت رمزدارِ باز نشده: ویرایشگر خالی فقط خواندنی است', box.readOnly === true, box.readOnly);
+    box.value = 'typed into the empty box'; box.dispatchEvent(new Q.Event('input', { bubbles: true }));
+    await sleep(300);
+    const f = Q.mizkarNotebook.files[X];
+    ok('و تایپ (اگر برسد) متن رمزدار را عوض نمی کند', f.plain == null && !f.dirty, [f.plain, f.dirty]);
+    Q.close();
+  }
+  { // a secret note edited, sent nowhere yet, and locked again: a pull keeps the edit, and opening it shows the text in a writable editor
+    const shared = new Map(), X = 'n/secret-unsent.md';
+    const boot = async (ls) => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; if (ls) for (const [k, v] of ls) w.localStorage.setItem(k, v); }); await sleep(1200); return d.window; };
+    const P = await boot();
+    P.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    const cipher = await P.mizkarNotebook.ui.encryptText('the real secret body\n', 'pw');
+    const cipher2 = await P.mizkarNotebook.ui.encryptText('the real secret body\nunsent edit\n', 'pw');
+    P.mizkarNotebook.ui.write('n/other-unsent.md', 'x'); await sleep(800);
+    const sh = putRemote(X, cipher); bumpRemote('secret');
+    const ls = []; for (let i = 0; i < P.localStorage.length; i++){ const k = P.localStorage.key(i); if (k !== 'mz2-state') ls.push([k, P.localStorage.getItem(k)]); }
+    const st = Object.assign(JSON.parse(P.localStorage.getItem('mz2-state') || '{}'), { text: '', activeTab: 'tx', tabs: [{ id: 'tx', text: '', fmt: 'markdown', nb: X, secret: true }] });
+    P.mizkarNotebook.loaded = false; P.close();
+    await sleep(500);
+    const rec = shared.get('notes').get('all:me_notes');
+    rec.files.push({ path: X, sha: sh, enc: true, text: cipher, base: cipher, localCipher: cipher2, dirty: true, remote: true, isNew: false, at: 5, edit: 5 });
+    rec.at += 1;
+    shared.get('meta').set('nb-last:me_notes', { commit: repo.commits[repo.commits.length - 1].sha, at: Date.now() });
+    const Q = await boot(ls.concat([['mz2-state', JSON.stringify(st)]]));
+    await sleep(500);
+    const cancel = [...Q.document.querySelectorAll('[data-nb-mini-close]')].pop();
+    if (cancel) cancel.click();
+    await sleep(200);
+    putRemote('n/third-unsent.md', 'from another device\n'); bumpRemote('other device');
+    await Q.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(300);
+    const f = Q.mizkarNotebook.files[X];
+    ok('دریافت، ویرایشِ نفرستادهٔ یادداشت رمزدارِ قفل را پاک نکرد', f.dirty && !!f.localCipher, [f.dirty, !!f.localCipher]);
+    Q.mizkarNotebook.pass = 'pw'; Q.mizkarNotebook.ui.afterSwitch(); await sleep(3000);
+    const box = Q.document.getElementById('input');
+    ok('و با باز شدنش ویرایشگر متن را نشان می دهد و نوشتنی است', /unsent edit/.test(box.value) && box.readOnly === false, [box.value, box.readOnly]);
+    Q.close();
+  }
+  { // a tab in the middle of a slow pull, the other tab saves newer text of the open note: the old text is not for typing until it is taken in
+    const shared = new Map(), X = 'n/daily-held.md';
+    const boot = async (ls) => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; if (ls) for (const [k, v] of ls) w.localStorage.setItem(k, v); }); await sleep(1200); return d.window; };
+    const type = (W, text) => { const box = W.document.getElementById('input'); box.value = text; box.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    const storeX = () => shared.get('notes').get('all:me_notes').files.find((f) => f.path === X);
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write(X, 'line1\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    await sleep(500);
+    const B = await boot(); await sleep(2500);
+    A.mizkarNotebook.ui.open(X); B.mizkarNotebook.ui.open(X); await sleep(200);
+    const taB = B.document.getElementById('input');
+    B.__delay = 2500; putRemote('n/other-held.md', 'other device\n'); bumpRemote('other');
+    const pulling = B.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(50);
+    type(A, 'line1\nA: today\'s notes\n'); await sleep(2000);
+    B.dispatchEvent(new B.Event('focus')); await sleep(200);
+    ok('صفحه وسط دریافت کند، نسخهٔ تازه تر از صفحهٔ دیگر: ویرایشگر تا گرفتنش فقط خواندنی است', B.mizkarNotebook.busy && taB.readOnly === true, [B.mizkarNotebook.busy, taB.readOnly]);
+    type(B, taB.value + 'B: one more line\n');
+    await pulling; B.__delay = 0;
+    await sleep(4000);
+    ok('و تایپ صفحهٔ دیگر ماند، در حافظه و در همین صفحه، که حالا نوشتنی است', /today's notes/.test(storeX().text) && /today's notes/.test(taB.value) && taB.readOnly === false, [storeX().text, taB.value, taB.readOnly]);
+    A.close(); B.close();
+  }
+  { // a send moves a note's `at`, not its last edit: a tab list left by a page whose copy lost is not taken over the newer text
+    const shared = new Map(), X = 'n/daily-stamp.md';
+    const boot = async (ls) => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; if (ls) for (const [k, v] of ls) w.localStorage.setItem(k, v); }); await sleep(1200); return d.window; };
+    const type = (W, text) => { const box = W.document.getElementById('input'); box.value = text; box.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    const storeX = () => shared.get('notes').get('all:me_notes').files.find((f) => f.path === X);
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write(X, 'line1\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    const B = await boot(); await sleep(2500);
+    A.mizkarNotebook.ui.open(X); B.mizkarNotebook.ui.open(X); await sleep(200);
+    const taB = B.document.getElementById('input');
+    type(A, 'line1\nA wrote this\n'); await sleep(2000);
+    B.dispatchEvent(new B.Event('focus')); await sleep(300);
+    A.__delay = 600;
+    const pushing = A.mizkarNotebook.ui.push({});
+    await sleep(100);
+    type(B, taB.value + 'B wrote more, the newest text\n'); await sleep(1800);
+    await pushing; A.__delay = 0;
+    await sleep(300);
+    A.dispatchEvent(new A.Event('pagehide'));
+    const ls = []; for (let i = 0; i < A.localStorage.length; i++){ const k = A.localStorage.key(i); ls.push([k, A.localStorage.getItem(k)]); }
+    A.mizkarNotebook.loaded = false; A.close();
+    const C = await boot(ls); await sleep(1500);
+    ok('صفحهٔ تازه با فهرست تب صفحه ای که ارسال کرد ولی نسخه اش کهنه بود: متن تازهٔ صفحهٔ دیگر ماند', /newest/.test(storeX().text) && /newest/.test(C.document.getElementById('input').value), [storeX().text, C.document.getElementById('input').value]);
+    B.close(); C.close();
+  }
+  { // both pages pull the same change, one of them slowly: the note waits for nothing afterwards, it is writable again
+    const shared = new Map(), X = 'n/daily-both.md';
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write(X, 'line1\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    await sleep(500);
+    const B = await boot(); await sleep(2500);
+    A.mizkarNotebook.ui.open(X); B.mizkarNotebook.ui.open(X); await sleep(200);
+    const taA = A.document.getElementById('input');
+    putRemote(X, 'line1\nfrom phone\n'); bumpRemote('phone');
+    A.__delay = 800;
+    const pullingA = A.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(50);
+    await B.mizkarNotebook.ui.pull({ quiet: true }); await sleep(300);
+    A.dispatchEvent(new A.Event('focus')); await sleep(300);
+    await pullingA; A.__delay = 0;
+    await sleep(5000);
+    A.dispatchEvent(new A.Event('focus')); await sleep(500);
+    ok('هر دو صفحه یک تغییر را گرفتند، یکی کند: یادداشت بعدش منتظر چیزی نیست و نوشتنی است', !Object.keys(A.mizkarNotebook.held).length && taA.readOnly === false && /from phone/.test(taA.value), [A.mizkarNotebook.held, taA.readOnly, taA.value]);
+    A.close(); B.close();
+  }
+  { // a page in the middle of a slow pull holds a note another page changed: a due date set from the task list waits too
+    const shared = new Map(), X = 'n/daily-task.md';
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const type = (W, text) => { const box = W.document.getElementById('input'); box.value = text; box.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write(X, '- [ ] buy milk\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    await sleep(500);
+    const B = await boot(); await sleep(2500);
+    B.mizkarNotebook.ui.open(X); await sleep(200);
+    putRemote('n/other-task.md', 'other device\n'); bumpRemote('other');
+    A.__delay = 2500;
+    const pullingA = A.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(50);
+    type(B, '- [ ] buy milk\nB: today\'s notes\n'); await sleep(2000);
+    A.dispatchEvent(new A.Event('focus')); await sleep(300);
+    A.mizkarNotebook.ui.setTaskDue(encodeURIComponent(X) + ':0', '1405-09-20');
+    await pullingA; A.__delay = 0;
+    await sleep(5000);
+    B.dispatchEvent(new B.Event('focus')); await sleep(500);
+    const st = shared.get('notes').get('all:me_notes').files.find((f) => f.path === X);
+    ok('و متن تازهٔ صفحهٔ دیگر ماند، در حافظه و در هر دو صفحه', /today's notes/.test(st.text) && /today's notes/.test(A.mizkarNotebook.files[X].text) && /today's notes/.test(B.mizkarNotebook.files[X].text), [st.text, A.mizkarNotebook.files[X].text]);
+    A.close(); B.close();
+  }
+  { // today's note made and typed in one page while the other pulls slowly: asking for «today» there makes no empty template over it
+    const shared = new Map();
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const type = (W, text) => { const box = W.document.getElementById('input'); box.value = text; box.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write('n/other-today.md', 'x\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    await sleep(500);
+    const B = await boot(); await sleep(2500);
+    putRemote('n/phone-today.md', 'p\n'); bumpRemote('phone');
+    A.__delay = 1500;
+    const pullingA = A.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(50);
+    const made = B.mizkarNotebook.ui.newNote('daily', new Date(), '');
+    B.mizkarNotebook.ui.open(made.path); await sleep(100);
+    const taB = B.document.getElementById('input');
+    type(B, taB.value + 'IMPORTANT TEXT FROM B\n'); await sleep(2000);
+    A.dispatchEvent(new A.Event('focus')); await sleep(300);
+    const madeA = A.mizkarNotebook.ui.newNote('daily', new Date(), '');
+    await pullingA; A.__delay = 0;
+    await sleep(5000);
+    A.dispatchEvent(new A.Event('focus')); B.dispatchEvent(new B.Event('focus')); await sleep(800);
+    const stored = shared.get('notes').get('all:me_notes').files.find((f) => f.path === made.path);
+    ok('یادداشت امروز در صفحهٔ دیگر ساخته و نوشته شد، این صفحه وسط دریافت: «امروز» قالب خالی رویش نساخت', madeA.held && /IMPORTANT TEXT FROM B/.test(stored.text) && /IMPORTANT TEXT FROM B/.test(A.mizkarNotebook.files[made.path].text) && /IMPORTANT TEXT FROM B/.test(taB.value), [madeA, stored.text]);
+    A.close(); B.close();
+  }
+  { // quick capture into today's note that already has text: the capture goes at its end, nothing is replaced
+    const shared = new Map();
+    const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200);
+    const A = d.window, ui = A.mizkarNotebook.ui;
+    const made = ui.newNote('daily', new Date(), '');
+    ui.write(made.path, ui.files()[made.path].text + 'MY WHOLE DAY OF NOTES\n'); await sleep(300);
+    ui.quick('');
+    await sleep(100);
+    A.document.getElementById('nbQuickText').value = 'captured line';
+    A.document.getElementById('nbMiniOk').click();
+    await sleep(500);
+    const text = ui.files()[made.path].text;
+    ok('ثبت سریع در یادداشت امروزِ پر: به ته آن اضافه شد و چیزی جایگزین نشد', /MY WHOLE DAY OF NOTES\n\ncaptured line\n$/.test(text), text);
+    A.close();
+  }
+  { // a page in the middle of a slow pull saves a plain tab under a name another page just used: the tab keeps its text
+    const shared = new Map();
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    A.mizkarNotebook.ui.write('n/other-save.md', 'x\n'); await sleep(300);
+    await A.mizkarNotebook.ui.push({});
+    await sleep(500);
+    const B = await boot(); await sleep(2500);
+    putRemote('n/phone-save.md', 'p\n'); bumpRemote('phone');
+    A.__delay = 1500;
+    const pullingA = A.mizkarNotebook.ui.pull({ quiet: true });
+    await sleep(50);
+    B.mizkarNotebook.ui.write('n/plan.md', '# plan\nB NOTE TEXT\n'); await sleep(2000);
+    A.dispatchEvent(new A.Event('focus')); await sleep(300);
+    const box = A.document.getElementById('input');
+    box.value = 'MY SCRATCH TEXT\n'; box.dispatchEvent(new A.Event('input', { bubbles: true }));
+    box.dispatchEvent(new A.KeyboardEvent('keydown', { code: 'KeyS', key: 's', ctrlKey: true, bubbles: true }));
+    await sleep(100);
+    const sel = A.document.getElementById('nbSaveFolder');
+    if (sel){
+      if (![...sel.options].some((o) => o.value === 'n')){ const o = A.document.createElement('option'); o.value = 'n'; sel.appendChild(o); }
+      sel.value = 'n';
+      A.document.getElementById('nbSaveTitle').value = 'plan';
+      A.document.getElementById('nbMiniOk').click();
+    }
+    await pullingA; A.__delay = 0;
+    await sleep(5000);
+    A.dispatchEvent(new A.Event('focus')); await sleep(800);
+    ok('ذخیره در دفترچه با نامی که صفحهٔ دیگر همین حالا گرفت: متن تب ماند', !!sel && /MY SCRATCH TEXT/.test(box.value) && /B NOTE TEXT/.test(shared.get('notes').get('all:me_notes').files.find((f) => f.path === 'n/plan.md').text), [!!sel, box.value]);
+    A.close(); B.close();
+  }
+  { // the collections another page took in from the repository are this page's too: a collection added here keeps them
+    const shared = new Map();
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    const C0 = A.mizkarNotebook.ui.cfg();
+    const cfgText = (cols) => JSON.stringify({ version: 1, weekStart: C0.weekStart, attachments: C0.attachments, collections: cols }, null, 2) + '\n';
+    putRemote('.mizkar/config.json', cfgText(C0.collections)); putRemote('n/a-cols.md', 'a\n'); bumpRemote('init');
+    await A.mizkarNotebook.ui.pull({ quiet: true }); await sleep(500);
+    const B = await boot(); await sleep(2500);
+    const phoneCols = C0.collections.concat([{ id: 'phonecol', name: 'PHONE COLLECTION', color: '#000000', calendar: null, path: 'phone/{title}.md', template: '' }]);
+    putRemote('.mizkar/config.json', cfgText(phoneCols)); bumpRemote('phone adds a collection');
+    await B.mizkarNotebook.ui.pull({ quiet: true }); await sleep(500);
+    A.dispatchEvent(new A.Event('focus')); await sleep(800);
+    const inA = A.mizkarNotebook.ui.cfg().collections.map((c) => c.id);
+    A.mizkarNotebook.setSection = 'cols'; A.mizkarNotebook.ui.settings(); await sleep(200);
+    if (!A.document.querySelector('[data-nb-cfg="addcol"]')){ const sec = A.document.querySelector('[data-nb-set="cols"], [data-nb-sec="cols"]'); if (sec){ sec.click(); await sleep(200); } }
+    const add = A.document.querySelector('[data-nb-cfg="addcol"]');
+    if (add){
+      add.click(); await sleep(100);
+      A.document.getElementById('nbColName').value = 'mine';
+      A.document.getElementById('nbColTpl').value = '';
+      A.document.getElementById('nbMiniOk').click();
+      await sleep(1000);
+      await A.mizkarNotebook.ui.push({}); await sleep(300);
+    }
+    const remote = JSON.parse(repo.files.get('.mizkar/config.json').text).collections;
+    ok('مجموعه ای که صفحهٔ دیگر از مخزن گرفت اینجا هم هست، و مجموعهٔ تازهٔ اینجا آن را از مخزن بیرون نکرد', inA.includes('phonecol') && !!add && remote.some((c) => c.id === 'phonecol') && remote.length === phoneCols.length + 1, [inA, !!add, remote.map((c) => c.id)]);
+    A.close(); B.close();
+  }
+  { // a collection's edit dialog open while another page removes a collection before it: the save lands on the same collection
+    const shared = new Map();
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const A = await boot();
+    A.mizkarNotebook.ui.cfg({ repo: 'me/notes', branch: 'main', token: 'token-x', provider: 'github', auto: false });
+    await sleep(100);
+    const C0 = A.mizkarNotebook.ui.cfg();
+    const cfgText = (cols) => JSON.stringify({ version: 1, weekStart: C0.weekStart, attachments: C0.attachments, collections: cols }, null, 2) + '\n';
+    putRemote('.mizkar/config.json', cfgText(C0.collections)); putRemote('n/a-coldlg.md', 'a\n'); bumpRemote('init');
+    await A.mizkarNotebook.ui.pull({ quiet: true }); await sleep(500);
+    const B = await boot(); await sleep(2500);
+    const openCols = async (W) => { W.mizkarNotebook.setSection = 'cols'; W.mizkarNotebook.ui.settings(); await sleep(200);
+      const nav = W.document.querySelector('[data-nb-set="cols"]'); if (nav) nav.click(); await sleep(200); };
+    await openCols(A);
+    const ids0 = A.mizkarNotebook.ui.cfg().collections.map((c) => c.id), edited = ids0[2];
+    A.document.querySelector('[data-nb-colfix="2"]').click(); await sleep(100);
+    await openCols(B);
+    B.document.querySelector('[data-nb-colfix="1"]').click(); await sleep(100);
+    B.document.getElementById('nbColDel').click(); await sleep(50);
+    B.document.getElementById('nbMiniOk').click(); await sleep(1500);
+    A.dispatchEvent(new A.Event('focus')); await sleep(800);
+    A.document.getElementById('nbColName').value = 'RENAMED';
+    A.document.getElementById('nbMiniOk').click(); await sleep(1000);
+    const cols = A.mizkarNotebook.ui.cfg().collections;
+    ok('پنجرهٔ ویرایش مجموعه باز و صفحهٔ دیگر مجموعهٔ قبلی را برداشت: ذخیره روی همان مجموعه نشست', cols.length === ids0.length - 1 && cols.filter((c) => c.id === edited).length === 1 && cols.find((c) => c.id === edited).name === 'RENAMED' && ids0.slice(3).every((id) => cols.some((c) => c.id === id)), cols.map((c) => c.id + ':' + c.name));
+    A.close(); B.close();
+  }
+  { // three-way merge: one copy typed on top of the other inserts once; two different additions both stay
+    const m3 = win.mizkarNotebook.pure.nbMerge3;
+    const a = m3('# today\n', '# today\nA1\nB1\n', '# today\nA1\n');
+    ok('ادغام: نسخه ای که روی نسخهٔ دیگر تایپ شده، خط مشترک را دو بار نمی آورد', a.text === '# today\nA1\nB1\n' && !a.conflicts.length, a);
+    const b = m3('# today\n', '# today\nA1\n', '# today\nA1\nB1\n');
+    ok('و برعکسش هم', b.text === '# today\nA1\nB1\n' && !b.conflicts.length, b);
+    const c = m3('# today\n', '# today\nphone line\n', '# today\nlaptop line\n');
+    ok('دو افزودهٔ متفاوت در یک جا: هر دو می مانند', /phone line/.test(c.text) && /laptop line/.test(c.text) && !c.conflicts.length, c);
+    const d = m3('# today\n', '# today\nZ\nX\n', '# today\nX\n');
+    ok('ادغام: خطی بالای خط مشترک تایپ شد: خط مشترک یک بار', d.text === '# today\nZ\nX\n', d);
+    const e = m3('# today\n', '# today\nX\nZ\n', '# today\nX\nY\n');
+    ok('ادغام: هر دو بعد از خط مشترک ادامه دادند: خط مشترک یک بار، هر دو ادامه می مانند', e.text === '# today\nX\nZ\nY\n', e);
+    const f = m3('## کارها\n- [ ] call\n- [ ] buy\n', '## کارها\n- [x] call\n- [ ] buy\n', '## کارها\n- [ ] new\n- [ ] call\n- [ ] buy\n');
+    ok('ادغام: تیک کار اینجا و کار تازه بالایش آنجا: نسخهٔ تیک نخورده برنمی گردد', f.text === '## کارها\n- [ ] new\n- [x] call\n- [ ] buy\n', f);
+    const g = m3('a\nb\nc\n', 'a\nc\n', 'a\nX\nb\nc\n');
+    ok('ادغام: خط پاک شده اینجا و خط تازه بالایش آنجا: خط پاک شده برنمی گردد', g.text === 'a\nX\nc\n', g);
+    const long = Array.from({ length: 2001 }, (_, i) => 'line ' + i);
+    const lm = long.slice(), lt = long.slice(); lm[3] = 'mine'; lt[1500] = 'theirs';
+    const h = m3(long.join('\n'), lm.join('\n'), lt.join('\n'));
+    ok('ادغام یادداشت خیلی بلند: تعارض، نه دور ریختن تغییرها', h.conflicts.length === 1 && h.text === lm.join('\n'), [h.conflicts.length, h.text === long.join('\n')]);
+  }
+  { // two windows side by side: a line typed in one, then a click into the other — that line is in the store before the other reads it
+    const shared = new Map(), X = 'n/daily-blur.md';
+    const boot = async () => { const d = makeDom('https://example.test/mizkar/', (w) => { w.__idbShared = shared; }); await sleep(1200); return d.window; };
+    const type = (W, text) => { const box = W.document.getElementById('input'); box.value = text; box.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    const A = await boot();
+    A.mizkarNotebook.ui.write(X, '# today\n'); await sleep(500);
+    const B = await boot(); await sleep(500);
+    A.mizkarNotebook.ui.open(X); B.mizkarNotebook.ui.open(X); await sleep(200);
+    const taA = A.document.getElementById('input'), taB = B.document.getElementById('input');
+    B.dispatchEvent(new B.Event('focus')); await sleep(100);
+    type(B, taB.value + 'B: called the bank\n');
+    await sleep(400);
+    B.dispatchEvent(new B.Event('blur')); A.dispatchEvent(new A.Event('focus')); await sleep(150);
+    A.dispatchEvent(new A.Event('focus')); await sleep(150);
+    type(A, taA.value + 'A: lunch at 1\n');
+    await sleep(4000);
+    A.dispatchEvent(new A.Event('focus')); B.dispatchEvent(new B.Event('focus')); await sleep(500);
+    const st = [...shared.get('notes').values()].map((r) => (r.files || []).find((f) => f.path === X)).find(Boolean);
+    ok('دو پنجره کنار هم، تایپ در یکی و کلیک در دیگری: خط پنجرهٔ اول نرفت', /bank/.test(st.text) && /lunch/.test(st.text) && /bank/.test(taB.value), st.text);
+    A.close(); B.close();
   }
   console.log(`\n${fail === 0 ? 'ALL GOOD' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
   win.close();

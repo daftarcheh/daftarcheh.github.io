@@ -4686,13 +4686,15 @@ if (typeof document !== 'undefined'){
 
   /* --- state --- */
   var quotaWarned = false;
+  /** When the note a notebook tab shows was last changed: the next start compares it with the store (see nbReconcileTabs). */
+  function noteStamp(t){ return window.nbNoteStamp ? window.nbNoteStamp(t) : t.nbAt; }
   function saveState(){
     clearTimeout(saveTimer);
     syncAddress();
     try {
       localStorage.setItem('mz2-state', JSON.stringify({
         text: currentTab() && currentTab().secret ? '' : ta.value, times: optTimes.checked, cronTz: state.cronTz, pasteTab: optPasteTab.checked, activeTab: activeTab,
-        tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.id === activeTab || t.secret ? '' : t.text, fmt: t.id === activeTab ? state.fmt : t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined }; }),
+        tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.id === activeTab || t.secret ? '' : t.text, fmt: t.id === activeTab ? state.fmt : t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined, nbAt: t.nb ? noteStamp(t) : undefined }; }),
         jsonView: state.jsonView, outline: state.outline, outlineFold: state.outlineFold, outlineW: state.outlineW, faRules: state.faRules, norm: optNorm.checked, bdi: optBdi.checked, articleOn: !!(optArticle && optArticle.checked), sync: optSync.checked, pdf: state.pdf,
         fmt: state.fmt, view: state.view, split: state.split, size: state.size, width: state.width, accent: state.accent, ltr: state.ltr, read: state.read
       }));
@@ -4700,7 +4702,7 @@ if (typeof document !== 'undefined'){
     } catch(e){
       // too much for browser storage: every tab goes to IndexedDB, browser storage keeps the current one and a note to look there
       syncActiveTab();
-      var full = { activeTab: activeTab, at: Date.now(), tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.secret ? '' : t.text, fmt: t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined }; }) };
+      var full = { activeTab: activeTab, at: Date.now(), tabs: tabs.map(function(t){ return { id: t.id, name: t.name || undefined, pinned: t.pinned || undefined, text: t.secret ? '' : t.text, fmt: t.fmt, nb: t.nb || undefined, secret: t.secret || undefined, src: t.src || undefined, srcSum: t.srcSum || undefined, inlineHash: t.inlineHash || undefined, nbAt: t.nb ? noteStamp(t) : undefined }; }) };
       idbSet('tabs', full).then(function(ok){
         if (!ok && !quotaWarned && tabs.length > 1){
           quotaWarned = true;
@@ -5642,7 +5644,7 @@ if (typeof document !== 'undefined'){
       var tx = db.transaction(store || 'kv', 'readwrite');
       tx.objectStore(store || 'kv').put(value, key);
       tx.oncomplete = function(){ resolve(true); };
-      tx.onerror = function(){ reject(tx.error); };
+      tx.onerror = tx.onabort = function(){ reject(tx.error); };
     }); }).catch(function(){ return false; });
   }
   function idbDel(key, store){
@@ -8062,7 +8064,7 @@ if (typeof document !== 'undefined'){
   function applyUpdate(){
     storeSet('fs2-upd-from', APP_VERSION || '?');
     storeSet('fs2-upd-tried', (upd.remote || 'fs-update') + '|' + Date.now());
-    try { if (typeof nbSyncActiveNote === 'function') nbSyncActiveNote(); } catch(e){}
+    try { if (window.nbFlush) window.nbFlush(); } catch(e){}
     upd.state = 'downloading';
     drawUpd();
     saveState();
@@ -9550,9 +9552,11 @@ function nbMerge3(base, mine, theirs){
   if (mine === theirs) return { text: mine, conflicts: [] };
   if (base === mine) return { text: theirs, conflicts: [] };
   if (base === theirs) return { text: mine, conflicts: [] };
-  var A = String(base).split('\n');
+  var A = String(base).split('\n'), tooBig = false;
   function changesOf(other){
     var ops = nbDiffLines(base, other), at = 0, hunks = [], cur = null;
+    // a note too long for the line diff comes back as one «same»: not «no change» — the merge cannot be made here
+    if (ops.length === 1 && ops[0].op === 'same' && String(other) !== String(base)) tooBig = true;
     ops.forEach(function(o){
       var n = o.text.split('\n').length;
       if (o.op === 'same'){
@@ -9576,15 +9580,34 @@ function nbMerge3(base, mine, theirs){
     });
   }
   var mm = changesOf(mine), tt = changesOf(theirs);
+  if (tooBig) return { text: mine, conflicts: [{ mine: mine, theirs: theirs, base: base }] };
+  // both sides inserted at the same place (one copy typed on top of the other, e.g. in two browser tabs): lines of
+  // one that the other has too, in the same order, come once — the whole insert when it is within the other one,
+  // else the lines both start with
+  var within = function(s, l){ var k = 0; for (var i = 0; i < l.length && k < s.length; i++){ if (l[i] === s[k]) k++; } return k === s.length; };
+  var dupM = {}, dupT = {};
+  mm.forEach(function(a, i){
+    tt.forEach(function(b, j){
+      if (dupM[i] || dupT[j] || a.range.length || b.range.length || a.start !== b.start) return;
+      if (within(a.lines, b.lines)){ dupM[i] = 1; return; }
+      if (within(b.lines, a.lines)){ dupT[j] = 1; return; }
+      var c = 0;
+      while (c < a.lines.length && c < b.lines.length && a.lines[c] === b.lines[c]) c++;
+      if (c) tt[j] = { start: b.start, end: b.end, range: b.range, lines: b.lines.slice(c) };
+    });
+  });
+  mm = mm.filter(function(a, i){ return !dupM[i]; });
+  tt = tt.filter(function(b, j){ return !dupT[j]; });
   var overlap = mm.some(function(a){
     return tt.some(function(b){ return a.start < b.end && b.start < a.end; });
   });
   if (overlap) return { text: mine, conflicts: [{ mine: mine, theirs: theirs, base: base }] };
   var apply = function(hunks){
     var out = [], at = 0;
-    hunks.sort(function(a, b){ return a.start - b.start; }).forEach(function(h){
+    // at one base line an insertion goes before a change of that line (else the changed line's old text came back)
+    hunks.sort(function(a, b){ return a.start - b.start || (a.range.length ? 1 : 0) - (b.range.length ? 1 : 0); }).forEach(function(h){
       out = out.concat(A.slice(at, h.start), h.lines);
-      at = h.range.length ? Math.max(h.start, h.end) : h.start;
+      at = h.range.length ? Math.max(h.start, h.end) : Math.max(at, h.start);
     });
     return out.concat(A.slice(at)).join('\n');
   };
@@ -9611,7 +9634,7 @@ function nbCommitMessage(list){
     localSalt: crypto.getRandomValues(new Uint8Array(16)),
     lastPull: 0, open: false, section: 'notes', expanded: {}, pullTimer: 0,
     query: '', colFilter: '', tagFilter: '', calMonth: null, focusSearch: false, order: {},
-    key: null, unlock: {}, attach: {}, pass: null, attachMeta: {}
+    key: null, unlock: {}, attach: {}, pass: null, attachMeta: {}, held: {}
   };
   var C = null;
   var NB_DEFAULTS = {
@@ -9722,26 +9745,195 @@ function nbCommitMessage(list){
     });
     return out;
   }
-  function nbSaveFolders(){ return idbSet('nb-folders' + nbStoreSuffix(), nbFolderMarkers(), 'meta'); }
+  /** Saves and reads of what other tabs saved run one after another: each works from what the one before left. */
+  var nbStoreChain = Promise.resolve();
+  function nbStoreQueue(job){
+    var run = function(){
+      // past the guard the next job starts; this one is marked late and writes nothing (its save is asked again)
+      var ticket = { late: false };
+      return Promise.race([Promise.resolve().then(function(){ return job(ticket); }), nbWait(15000).then(function(){ ticket.late = true; return false; })]);
+    };
+    var p = nbStoreChain.then(run, run);
+    nbStoreChain = p.catch(function(){});
+    return p;
+  }
   function nbSaveFiles(){
-    // the store is named now: encrypting is asynchronous, and the notebook may be switched meanwhile
-    var list = NB.paths.map(function(p){ return NB.files[p]; }).filter(Boolean), key = 'all' + nbStoreSuffix();
+    // the store is named now: the notebook may be switched before this save's turn comes (that switch saved it already)
+    var key = 'all' + nbStoreSuffix(), folders = nbFolderMarkers(), folderKey = 'nb-folders' + nbStoreSuffix(), was = { seen: NB.seen, storeAt: NB.storeAt };
+    var asked = NB.paths.map(function(p){ return NB.files[p]; }).filter(Boolean).map(function(f){ return Object.assign({}, f); });
     nbIdxInvalidate();
-    return Promise.all(list.map(nbPersistable)).then(function(files){
-      return Promise.all([idbSet(key, { at: Date.now(), files: files }, 'notes'), nbSaveFolders()]);
+    return nbStoreQueue(function(ticket){
+      // a copy of each note as it is when its turn comes (typing during the encrypting or the write is for the next
+      // save); when the notebook was switched meanwhile (settings, another vault), the copy it had when asked
+      var same = key === 'all' + nbStoreSuffix();
+      var list = same ? NB.paths.map(function(p){ return NB.files[p]; }).filter(Boolean) : asked;
+      return Promise.all(list.map(function(f){ return f.enc ? nbPersistable(f) : same ? Object.assign({}, f) : f; })).then(function(files){
+        if (ticket.late){ setTimeout(nbSaveFiles, 0); return false; }   // the queue moved on: asked again behind it
+        return Promise.all([nbStoreMerged(key, files, ticket, same ? null : was), idbSet(folderKey, same ? nbFolderMarkers() : folders, 'meta')]);
+      });
     });
   }
+  /**
+   * Another browser tab of the app may have saved since this one last read the store (a link opened in a new tab,
+   * an old tab still open). Each note is weighed on its own against `NB.seen`, the `at` it had in the store when this
+   * tab last read or wrote it: changed there only → theirs; changed here only → ours; both → the later edit (`edit`,
+   * set by typing and other changes made by hand; a push or pull only moves `at`). Without this the older tab, the
+   * moment it saved anything, put its old copy of every note back. Read and write are one transaction (encrypting ran
+   * before: a transaction does not live across it).
+   */
+  function nbStoreMerged(key, files, ticket, was){
+    return idb().then(function(db){ return new Promise(function(resolve){
+      var tx = db.transaction('notes', 'readwrite'), os = tx.objectStore('notes'), rq = os.get(key), out = null, plan = null;
+      rq.onsuccess = function(){
+        if (ticket && ticket.late){ try { tx.abort(); } catch(e){} setTimeout(nbSaveFiles, 0); return; }
+        var stored = rq.result, at = Date.now();
+        // a notebook switched since the save was asked (`was`): weighed against what this tab had seen of it then
+        var seenOf = was || { seen: NB.seen, storeAt: NB.storeAt };
+        if (stored && Array.isArray(stored.files) && stored.at !== seenOf.storeAt){
+          plan = nbPlanStore(stored.files, files, seenOf.seen);
+          var byPath = {};
+          files.forEach(function(f){ byPath[f.path] = f; });
+          plan.take.forEach(function(s){ byPath[s.path] = s; });
+          plan.drop.forEach(function(p){ delete byPath[p]; });
+          files = Object.keys(byPath).map(function(p){ return byPath[p]; });
+        }
+        if (stored && stored.at >= at) at = stored.at + 1;
+        out = { at: at, files: files };
+        os.put(out, key);
+      };
+      tx.oncomplete = function(){
+        try { nbAfterStore(); } finally { resolve(!!out); }
+      };
+      tx.onerror = tx.onabort = function(){ resolve(false); };
+      function nbAfterStore(){
+        if (out && key === 'all' + nbStoreSuffix()){
+          var seen = {};
+          out.files.forEach(function(f){ seen[f.path] = f.at || 0; });
+          // what could not be applied yet (a pull or push holds the notes) is still «changed there» next time,
+          // and the store counts as unread until it is
+          var later = plan ? nbApplyPlan(plan) : [];
+          nbSetHeld(later);                    // what this save settled (this tab's copy won, or is the stored one) is not held
+          later.forEach(function(p){ if (NB.seen[p] !== undefined) seen[p] = NB.seen[p]; else delete seen[p]; });
+          NB.seen = seen; NB.storeAt = later.length ? -1 : out.at;
+          nbAnnounce(key, out.at);
+        }
+      }
+    }); }).catch(function(){ return false; });
+  }
+  /** What to do with each note, the store's copy against this tab's: `take` (theirs, as stored), `drop` (gone there). */
+  function nbPlanStore(storedFiles, files, seenMap){
+    var seenAll = seenMap || NB.seen, mine = {}, has = {}, take = [], drop = [], at = {};
+    files.forEach(function(f){ if (f && f.path){ mine[f.path] = f; at[f.path] = f.at || 0; } });
+    storedFiles.forEach(function(s){
+      if (!s || !s.path) return;
+      has[s.path] = 1;
+      var m = mine[s.path], seen = seenAll[s.path];
+      if ((s.at || 0) === seen) return;                                   // not changed there
+      if (!m){ take.push(s); return; }                                    // new there, or changed there after a delete here
+      if ((m.at || 0) === seen){ take.push(s); return; }                  // changed there only
+      // both changed: the later edit wins. The copies may sit on different repository versions (one tab pulled, the
+      // other typed): the send checks each note against the repository and pulls first, see nbStaleOnServer
+      if ((s.edit || 0) > (m.edit || 0) || ((s.edit || 0) === (m.edit || 0) && (s.at || 0) > (m.at || 0))) take.push(s);
+    });
+    files.forEach(function(f){
+      // in the store when this tab last looked, gone from it now, untouched here since: deleted or renamed there
+      if (f && f.path && !has[f.path] && seenAll[f.path] !== undefined && (f.at || 0) === seenAll[f.path]) drop.push(f.path);
+    });
+    return { take: take, drop: drop, at: at };
+  }
+  /** The plan, into memory: notes another tab saved show in the open tabs, the tree and the counts follow. A note
+      changed here meanwhile is left alone (the next save weighs it again); while a pull or push holds the notes nothing
+      is swapped. Returns the paths not applied for that reason. */
+  function nbApplyPlan(plan){
+    if (NB.busy){
+      // put off: the note shows its older text meanwhile, and typing there would win over the newer one (later edit)
+      var later = plan.take.map(function(s){ return s.path; }).concat(plan.drop);
+      nbSetHeld(later);
+      nbAdoptLater();
+      return later;
+    }
+    var wasHeld = Object.keys(NB.held).length;
+    NB.held = {};
+    var still = function(p){ var cur = NB.files[p]; return plan.at[p] === undefined ? !cur : !!cur && (cur.at || 0) === plan.at[p]; };
+    var dropped = plan.drop.filter(still), changed = [];
+    dropped.forEach(function(p){ delete NB.files[p]; nbMoveTabOutOf(p); });
+    if (dropped.length) NB.paths = NB.paths.filter(function(p){ return dropped.indexOf(p) === -1; });
+    plan.take.forEach(function(s){
+      if (!still(s.path)) return;
+      nbRepairUnlockedCipher(s);
+      NB.files[s.path] = s;
+      if (NB.paths.indexOf(s.path) === -1) NB.paths.push(s.path);
+      changed.push(s.path);
+    });
+    if (!changed.length && !dropped.length){ if (wasHeld) nbApplyReadOnly(true); return []; }
+    nbIdxInvalidate(); nbCountDirty();
+    var t = currentTab(), active = t && t.nb && changed.indexOf(t.nb) !== -1, a = ta.selectionStart, b = ta.selectionEnd, top = ta.scrollTop;
+    if (changed.indexOf(C.configPath) !== -1) nbAdoptedConfig();
+    changed.forEach(function(p){
+      if (NB.files[p].deleted){ nbMoveTabOutOf(p); return; }             // deleted there: its tab keeps the text, as a plain tab
+      nbRefreshOpenTab(p, true);
+    });
+    if (active && NB.files[t.nb] && NB.files[t.nb].enc) nbAfterSwitch();   // a secret note opens again with the passphrase
+    else if (active && document.activeElement === ta){ ta.setSelectionRange(Math.min(a, ta.value.length), Math.min(b, ta.value.length)); ta.scrollTop = top; }
+    nbApplyReadOnly(true);                     // held, deleted there, or a plain tab now: the editor follows the current tab
+    nbStatus(); nbRender(); saveState();
+    return [];
+  }
+  /** The notes whose newer copy (saved by another tab) waits for the running pull or push to end: exactly these. */
+  function nbSetHeld(paths){
+    var held = {};
+    paths.forEach(function(p){ held[p] = 1; });
+    var changed = Object.keys(held).sort().join('\n') !== Object.keys(NB.held).sort().join('\n');
+    NB.held = held;
+    if (changed) nbApplyReadOnly(true);
+  }
+  /** A change by hand (outside the editor too) on a held note would win over the newer copy: refused for now. */
+  function nbHeldRefused(path){
+    if (!NB.held[path]) return false;
+    toast('این یادداشت در تب دیگری تازه تر شده — چند ثانیهٔ دیگر', 'x');
+    return true;
+  }
+  /** One retry at a time, while a pull or push holds the notes. */
+  function nbAdoptLater(){
+    if (NB.adoptTimer) return;
+    NB.adoptTimer = setTimeout(function(){ NB.adoptTimer = 0; nbAdoptFromStore(); }, 2000);
+  }
+  /** What another tab saved, read now: on coming to the front, on focus, and when it says it saved. */
+  function nbAdoptFromStore(){
+    if (!NB.loaded) return Promise.resolve(false);
+    var key = 'all' + nbStoreSuffix();
+    // read and applied within its turn: no save starts from the copy this replaces
+    return nbStoreQueue(function(ticket){ return idbGet(key, 'notes').then(function(stored){
+      if (ticket.late) return false;
+      if (stored && stored.at === NB.storeAt && !NB.busy) nbSetHeld([]);   // nothing unread: nothing waits
+      if (!stored || !Array.isArray(stored.files) || stored.at === NB.storeAt || key !== 'all' + nbStoreSuffix()) return false;
+      var plan = nbPlanStore(stored.files, NB.paths.map(function(p){ return NB.files[p]; }).filter(Boolean));
+      if (nbApplyPlan(plan).length) return false;   // put off (a pull or push runs): still unread
+      NB.seen = {};
+      stored.files.forEach(function(s){ if (s && s.path) NB.seen[s.path] = s.at || 0; });
+      NB.storeAt = stored.at;
+      return true;
+    }); }).catch(function(){ return false; });
+  }
+  var nbChannel = null;
+  try {
+    nbChannel = new BroadcastChannel('daftarcheh-notes');
+    nbChannel.onmessage = function(e){ if (e.data && e.data.key === 'all' + nbStoreSuffix() && e.data.at !== NB.storeAt) nbAdoptFromStore(); };
+  } catch(e){}
+  function nbAnnounce(key, at){ try { if (nbChannel) nbChannel.postMessage({ key: key, at: at }); } catch(e){} }
   function nbSaveAttach(){
     var list = Object.keys(NB.attach || {}).map(function(k){ return NB.attach[k]; });
     return idbSet('attach' + nbStoreSuffix(), { at: Date.now(), files: list }, 'queue');
   }
   function nbLoadFiles(){
-    NB.files = {}; NB.paths = []; NB.attach = {}; NB.lastCommit = ''; NB.lastSync = 0; NB.trash = [];
+    NB.files = {}; NB.paths = []; NB.attach = {}; NB.lastCommit = ''; NB.lastSync = 0; NB.trash = []; NB.storeAt = 0; NB.seen = {}; NB.held = {};
     idbGet('trash' + nbStoreSuffix(), 'meta').then(function(t){
       var month = Date.now() - 30 * 86400000;
       NB.trash = (Array.isArray(t) ? t : []).filter(function(x){ return x && x.at > month; });   // a month, then it goes for good
     }, function(){});
     return Promise.all([idbGet('all' + nbStoreSuffix(), 'notes'), idbGet('nb-last' + nbStoreSuffix(), 'meta'), idbGet('attach' + nbStoreSuffix(), 'queue'), idbGet('nb-order' + nbStoreSuffix(), 'meta'), idbGet('nb-expanded' + nbStoreSuffix(), 'meta'), idbGet('nb-folders' + nbStoreSuffix(), 'meta')]).then(function(r){
+      NB.storeAt = r[0] && r[0].at || 0;
+      if (r[0] && Array.isArray(r[0].files)) r[0].files.forEach(function(f){ if (f && f.path) NB.seen[f.path] = f.at || 0; });
       if (r[0] && Array.isArray(r[0].files)) r[0].files.forEach(function(f){ if (f && f.path){ nbRepairUnlockedCipher(f); NB.files[f.path] = f; if (NB.paths.indexOf(f.path) === -1) NB.paths.push(f.path); } });
       if (r[1] && typeof r[1] === 'object'){ NB.lastCommit = r[1].commit || ''; NB.lastSync = r[1].at || 0; }
       if (r[2] && Array.isArray(r[2].files)) r[2].files.forEach(function(a){ if (a && a.path) NB.attach[a.path] = a; });
@@ -9871,6 +10063,7 @@ function nbCommitMessage(list){
     var f = NB.files[path] || { path: path, text: '', base: '', sha: '', dirty: false, at: 0 };
     f.text = text; f.sha = sha || ''; f.at = Date.now();
     if (extra) Object.keys(extra).forEach(function(k){ f[k] = extra[k]; });
+    if (f.isNew && f.dirty && f.edit == null) f.edit = f.at;   // made here (new note, import, copy): a change by hand
     NB.files[path] = f;
     if (NB.paths.indexOf(path) === -1) NB.paths.push(path);
     return f;
@@ -10222,7 +10415,7 @@ function nbCommitMessage(list){
     if (!C || !C.repo){ nbSay('off'); if (opts.loud) toast('اول مخزن را در تنظیمات دفترچه بگذار', 'x'); return Promise.resolve(false); }
     NB.busy = true; nbSay('sync');
     var firstSync = !NB.lastCommit;
-    return nbRemoteTree(!!opts.loud).then(function(tree){
+    return nbRemoteTree(!!opts.loud || !!opts.full).then(function(tree){
       if (tree.unchanged){ NB.busy = false; nbSay(); if (opts.loud) toast('چیز تازه ای نیست', 'check'); return false; }
       var remote = {}, remoteKey = {};
       tree.entries.forEach(function(en){
@@ -10242,7 +10435,7 @@ function nbCommitMessage(list){
         var old = f.path;
         delete NB.files[old];
         NB.paths = NB.paths.filter(function(p){ return p !== old; });
-        f.path = path;
+        f.path = path; f.at = Date.now();
         NB.files[path] = f;
         if (NB.paths.indexOf(path) === -1) NB.paths.push(path);
         nbRetargetTab(old, path);
@@ -10302,8 +10495,9 @@ function nbCommitMessage(list){
                 return fetchMerge();
               }
               if (local.path !== job.path) nbAdoptPath(local, job.path);
-              local.sha = job.sha; local.remote = true; local.isNew = false;
+              local.sha = job.sha; local.remote = true; local.isNew = false; local.at = Date.now();
               if (local.enc && local.plain != null && local.plain !== local.basePlain) return true;
+              if (local.enc && local.plain == null && local.dirty && nbIsEncrypted(local.localCipher || '')) return true;   // edited, still locked: kept
               if (local.dirty) cleared++;
               if (!local.enc) local.text = hit;
               local.base = local.enc ? local.text : hit;
@@ -10356,11 +10550,11 @@ function nbCommitMessage(list){
                   merged++;
                   return true;
                 }
-                NB.conflicts.push({ path: job.path, mine: mine, theirs: theirs, base: base, theirsSha: job.sha, theirsCipher: text, enc: true, merged: true });
+                nbConflictPut({ path: job.path, mine: mine, theirs: theirs, base: base, theirsSha: job.sha, theirsCipher: text, enc: true, merged: true });
                 return false;
               }, function(){
                 // cannot be opened here: it waits, unsent, until the passphrase is given
-                NB.conflicts.push({ path: job.path, locked: true, theirsSha: job.sha, enc: true });
+                nbConflictPut({ path: job.path, locked: true, theirsSha: job.sha, enc: true });
                 return false;
               });
             }
@@ -10382,7 +10576,7 @@ function nbCommitMessage(list){
                 merged++;
                 return true;
               }
-              NB.conflicts.push({ path: job.path, mine: local.text, theirs: text, base: local.base, theirsSha: job.sha, merged: true });
+              nbConflictPut({ path: job.path, mine: local.text, theirs: text, base: local.base, theirsSha: job.sha, merged: true });
               return false;
             }
             var keepPlain = enc && local ? local.plain : null;
@@ -10447,6 +10641,11 @@ function nbCommitMessage(list){
       return false;
     });
   }
+  /** One entry per note: a pull that meets the same conflict again (a second, full pull) replaces it. */
+  function nbConflictPut(c){
+    for (var i = 0; i < NB.conflicts.length; i++) if (NB.conflicts[i].path === c.path){ NB.conflicts[i] = c; return; }   // same place: its buttons go by index
+    NB.conflicts.push(c);
+  }
   function nbRefreshOpenTab(path, force){
     var t = nbTabFor(path), f = NB.files[path];
     if (!t || !f || (f.dirty && !force)) return;
@@ -10460,6 +10659,7 @@ function nbCommitMessage(list){
     if (t.id === activeTab){
       ta.value = nbTextOf(f);
       if (typeof render === 'function') render();
+      nbShowOpened(path);                      // a secret note opened by this pull or merge: no longer read-only
     } else {
       drawTabs();
     }
@@ -10485,6 +10685,9 @@ function nbCommitMessage(list){
     nbSyncActiveNote();
     var list = nbDirtyList();
     var atts = Object.keys(NB.attach || {}).filter(function(k){ return NB.attach[k].dirty; });
+    // a note the last send could not reconcile with the repository waits ten minutes before an automatic send tries again
+    var held = NB.staleWait && Date.now() - NB.staleWait.at < 600000 && !opts.loud ? NB.staleWait.notes : [];
+    if (held.length) list = list.filter(function(f){ return held.indexOf(f.path + '|' + (f.sha || '')) === -1; });   // a pull since has moved it on
     if (opts.only){                                     // just these paths, the rest keeps waiting
       list = list.filter(function(f){ return opts.only.indexOf(f.path) !== -1; });
       atts = atts.filter(function(k){ return opts.only.indexOf(k) !== -1; });
@@ -10519,7 +10722,26 @@ function nbCommitMessage(list){
       if (go !== true) return go && go.done !== undefined ? go.done : go;
       // the files the repository really has: from our branch, else from the default branch the new branch will start from
       var havePromise = baseSha ? nbTreePaths(baseSha) : nbDefaultBranchPaths();
-      return havePromise.then(function(have){ return nbPushChanges(have); });
+      return havePromise.then(function(have){
+        return nbStaleOnServer(list, have).then(function(stale){
+          if (!stale.length) return nbPushChanges(have);
+          // a note changed in the repository since the copy being sent was taken (another device, through another
+          // tab of the app): sending it would undo that change. Pull (it merges), then send; if the pull could not
+          // read it, the rest goes and that one waits, dirty, for a later pull
+          if (opts.retried){
+            toast('نسخهٔ مخزنِ «' + nbTitle(stale[0]) + '» تازه تر است و خوانده نشد — این یکی فرستاده نشد', 'x');
+            list = list.filter(function(fd){ return stale.indexOf(fd.path) === -1; });
+            NB.staleWait = { at: Date.now(), notes: stale.map(function(p){ return p + '|' + ((NB.files[p] && NB.files[p].sha) || ''); }) };
+            if (!list.length && !atts.length){ NB.busy = false; nbPendRefresh(); return false; }
+            return nbPushChanges(have);
+          }
+          NB.busy = false;
+          return nbPull({ quiet: true, full: true }).then(function(){       // full: the branch itself may not have moved
+            if (nbBlocking().length){ toast('اول تعارض ها را حل کن', 'x'); return false; }
+            return nbPush({ retried: true, force: opts.force, loud: opts.loud, only: opts.only });
+          });
+        });
+      });
     }).catch(function(e){
       var fast = e && (e.status === 409 || e.status === 422) && /fast.forward|نسخهٔ تازه تر/.test((e.gh || '') + ' ' + (e.message || ''));
       if (fast && !opts.retried){
@@ -10535,6 +10757,16 @@ function nbCommitMessage(list){
       toast(NB.error, 'x');
       return false;
     });
+    /** Edits to notes the repository has whose copy here was not taken from its current version. */
+    function nbStaleOnServer(files, have){
+      var checks = files.filter(function(fd){
+        return fd && fd.remote && !fd.isNew && !fd.deleted && fd.path.slice(-1) !== '/' && have[fd.path] && have[fd.path] !== fd.sha;
+      }).map(function(fd){
+        // a copy whose id was never filled in (sent before the ids came): its base may still be that version
+        return (fd.sha ? Promise.resolve('') : nbGitBlobSha(fd.base == null ? '' : String(fd.base))).then(function(got){ return got && got === have[fd.path] ? '' : fd.path; });
+      });
+      return Promise.all(checks).then(function(paths){ return paths.filter(Boolean); });
+    }
     /**
      * The changes, checked against what the repository really has: a delete of a file it does not have is
      * dropped (it would fail the whole commit), and create/update follow the tree, not this device's memory.
@@ -10629,7 +10861,7 @@ function nbCommitMessage(list){
           });
           NB.lastCommit = commit.sha; NB.lastSync = Date.now(); NB.error = '';
           idbSet('nb-last' + nbStoreSuffix(), { commit: NB.lastCommit, at: NB.lastSync }, 'meta');
-          return Promise.all(shas.concat([nbSaveFiles(), nbSaveAttach()]));
+          return Promise.all(shas).then(function(){ return Promise.all([nbSaveFiles(), nbSaveAttach()]); });
         })
         .then(function(){
           NB.busy = false;
@@ -10666,7 +10898,7 @@ function nbCommitMessage(list){
   function nbStoreText(f, text){
     if (!f) return;
     if (f.enc) f.plain = text; else f.text = text;
-    f.dirty = true; f.at = Date.now();
+    f.dirty = true; f.at = f.edit = Date.now();
     nbCountDirty();
   }
   /** Folders kept read-only (settings → «پوشه های فقط خواندنی»); empty by default. */
@@ -10676,28 +10908,45 @@ function nbCommitMessage(list){
       return !!pre && (path === pre || path.indexOf(pre + '/') === 0);
     });
   }
-  function nbApplyReadOnly(){
+  /** A secret note just opened (passphrase given, by whatever asked for it): its tab shows the text, and can be typed in. */
+  function nbShowOpened(path){
+    var t = nbTabFor(path), f = NB.files[path];
+    if (!t || !f || (f.enc && f.plain == null)) return;
+    t.text = nbTextOf(f);
+    if (t.id !== activeTab) return;
+    if (ta.value !== t.text){ ta.value = t.text; render(); }
+    if (NB.loaded && !nbReadOnly(path) && !NB.held[path]){ ta.readOnly = false; body.classList.remove('nb-ro'); }
+  }
+  function nbApplyReadOnly(quiet){
     var t = currentTab();
+    // until the notebook has loaded a note tab shows the text kept with the tab list, maybe an older one: not for typing
+    if (t && t.nb && !NB.loaded){ ta.readOnly = true; return; }
+    // another tab saved a newer copy, taken in once the running pull or push ends: the older text is not for typing
+    if (t && t.nb && NB.held[t.nb]){ ta.readOnly = true; return; }
+    // a secret note not opened yet shows an empty editor: typing there would replace the note
+    var lockedF = t && t.nb && NB.files[t.nb];
+    if (lockedF && lockedF.enc && lockedF.plain == null){ ta.readOnly = true; return; }
     var ro = !!(t && t.nb && nbReadOnly(t.nb));
     ta.readOnly = ro;
     body.classList.toggle('nb-ro', ro);
-    if (ro) toast('این پوشه فقط خواندنی است — برای ویرایش یک کپی بساز', 'lock');
+    if (ro && !quiet) toast('این پوشه فقط خواندنی است — برای ویرایش یک کپی بساز', 'lock');
   }
   function nbWrite(path, text, opts){
     opts = opts || {};
+    if (nbHeldRefused(path)) return null;   // made or changed in another tab: its copy comes first (callers stop on null)
     var f = NB.files[path];
     if (!f){ f = nbPutFile(path, text, '', { base: '', dirty: true, isNew: true, deleted: false }); }
-    else { f.text = text; f.dirty = true; f.deleted = false; f.at = Date.now(); }
+    else { f.text = text; f.dirty = true; f.deleted = false; f.at = f.edit = Date.now(); }
     nbCountDirty(); nbStatus(); nbRender(); nbSaveFiles();
     if (C.auto) nbScheduleCommit();
     return f;
   }
   function nbDeleteOne(path){
     var f = NB.files[path];
-    if (!f) return false;
+    if (!f || nbHeldRefused(path)) return false;
     nbToTrash(f);
     if (!f.remote){ delete NB.files[path]; NB.paths = NB.paths.filter(function(p){ return p !== path; }); nbCloseTabFor(path, false); return true; }   // never sent: nothing to delete there
-    f.deleted = true; f.dirty = true; f.at = Date.now();
+    f.deleted = true; f.dirty = true; f.at = f.edit = Date.now();
     nbCloseTabFor(path, false);
     return true;
   }
@@ -10714,11 +10963,11 @@ function nbCommitMessage(list){
   function nbSaveTrash(){ return idbSet('trash' + nbStoreSuffix(), NB.trash || [], 'meta'); }
   function nbTrashRestore(i){
     var x = (NB.trash || [])[i];
-    if (!x) return;
+    if (!x || nbHeldRefused(x.path)) return;
     var f = NB.files[x.path], path = x.path;
     if (f && f.deleted && f.remote){
       // the delete was not sent yet: the note simply comes back
-      f.deleted = false;
+      f.deleted = false; f.at = f.edit = Date.now();
       if (x.enc){ f.text = x.text; f.enc = true; f.plain = null; f.dirty = f.text !== f.base; }
       else { f.text = x.text; f.dirty = f.text !== f.base; }
     } else {
@@ -10796,18 +11045,19 @@ function nbCommitMessage(list){
     var f = NB.files[oldPath], dst = NB.files[newPath];
     if (!f || f.deleted) return false;
     if (nbReadOnly(oldPath) || nbReadOnly(newPath)){ toast('پوشهٔ فقط خواندنی جابه جا نمی شود', 'lock'); return false; }
+    if (nbHeldRefused(oldPath) || nbHeldRefused(newPath)) return false;
     if (dst && !dst.deleted){ toast('یادداشتی با همین نام هست', 'x'); return false; }
     if (dst && dst.remote){
-      Object.assign(dst, { text: f.text, enc: f.enc, plain: f.plain, deleted: false, movedFrom: '', at: Date.now() });
+      Object.assign(dst, { text: f.text, enc: f.enc, plain: f.plain, deleted: false, movedFrom: '', at: Date.now(), edit: Date.now() });
       if (f.localCipher) dst.localCipher = f.localCipher; else delete dst.localCipher;
       dst.dirty = dst.enc ? (dst.plain == null ? dst.text !== dst.base || !!f.dirty : dst.plain !== dst.basePlain) : dst.text !== dst.base;
     } else {
       if (dst){ delete NB.files[dst.path]; NB.paths = NB.paths.filter(function(p){ return p !== newPath; }); }
-      NB.files[newPath] = Object.assign({}, f, { path: newPath, dirty: true, isNew: true, remote: false, deleted: false, at: Date.now(),
+      NB.files[newPath] = Object.assign({}, f, { path: newPath, dirty: true, isNew: true, remote: false, deleted: false, at: Date.now(), edit: Date.now(),
         movedFrom: f.remote ? oldPath : (f.movedFrom || '') });
       NB.paths.push(newPath);
     }
-    if (f.remote){ f.deleted = true; f.dirty = true; }
+    if (f.remote){ f.deleted = true; f.dirty = true; f.at = f.edit = Date.now(); }
     else { delete NB.files[oldPath]; NB.paths = NB.paths.filter(function(p){ return p !== oldPath; }); }
     nbRetargetTab(oldPath, newPath);
     nbOrderSwapKey(oldPath, newPath);
@@ -10822,6 +11072,8 @@ function nbCommitMessage(list){
     var ctx = nbCtx(date, nbSlug(title || ''), C.weekStart);
     var path = nbFillPath(col.path, ctx);
     if (opts.folder) path = String(opts.folder).replace(/\/+$/, '') + '/' + path.split('/').pop();
+    // another tab made it (today's note, say) while a pull or push runs here: a template now would win over its text
+    if (nbHeldRefused(path)) return { path: path, exists: false, held: true };
     if (NB.files[path] && !NB.files[path].deleted && !opts.overwrite) return { path: path, exists: true };
     var tpl = (col.template && NB.files[col.template]) ? NB.files[col.template].text : (NB_TEMPLATES[col.template] || '');
     var filled = nbFillTemplate(tpl, ctx, { prev: nbNeighbour(ctx, col, -1), next: nbNeighbour(ctx, col, 1) });
@@ -10895,6 +11147,8 @@ function nbCommitMessage(list){
     if (t){
       if (t.id === activeTab) nbRevealInTree(path);
       else switchTab(t.id);
+      // opened just now with the passphrase: the tab still shows the empty locked editor
+      if (t.id === activeTab && f.enc && ta.value !== nbTextOf(f)){ t.text = nbTextOf(f); ta.value = t.text; render(); }
       nbApplyReadOnly();                       // switchTab may return early when it is already the current tab
       if (typeof at === 'number'){ ta.focus(); ta.setSelectionRange(at, at); }
       return;
@@ -10923,6 +11177,7 @@ function nbCommitMessage(list){
     var f = NB.files[t.nb];
     t.secret = !!(f && f.enc);
     if (f && f.enc && f.plain == null){
+      nbApplyReadOnly();
       nbEnsurePlain(t.nb).then(function(ok){
         if (!ok) return;
         t.text = nbTextOf(f);
@@ -10938,7 +11193,9 @@ function nbCommitMessage(list){
     if (!t || !t.nb) return false;
     var f = NB.files[t.nb];
     if (!f) return false;
-    if (nbTextOf(f) !== ta.value){ nbStoreText(f, ta.value); nbCountDirty(); }
+    if (f.enc && f.plain == null) return true;              // a secret note not opened yet: the empty editor is not its text
+    if (ta.readOnly) return true;                            // nothing typed (it may still show a locked note's empty box)
+    if (nbTextOf(f) !== ta.value){ nbStoreText(f, ta.value); nbCountDirty(); NB.unsaved = true; }
     return true;
   }
   /* typing in a notebook tab updates the working copy right away; the commit waits for a pause */
@@ -10947,16 +11204,53 @@ function nbCommitMessage(list){
     var t = currentTab();
     if (!t || !t.nb) return;
     var f = NB.files[t.nb];
-    if (!f) return;
+    if (!f || (f.enc && f.plain == null) || ta.readOnly) return;
     nbStoreText(f, ta.value);
     nbStatus();
     nbMaybeSuggest();
     if (NB.open) nbRenderKeep();
     clearTimeout(nbTypingSave);
-    nbTypingSave = setTimeout(nbSaveFiles, 1500);
+    nbTypingSave = setTimeout(function(){ nbTypingSave = 0; nbSaveFiles(); }, 1500);
     if (C.auto) nbScheduleCommit();
   }, true);
   var nbTypingSave = 0;
+  /** The last second of typing goes to the store now: the page is hidden or closing (or reloading for an update). */
+  function nbFlush(){
+    if (!NB.loaded) return;
+    nbSyncActiveNote();
+    if (nbTypingSave || NB.unsaved){ clearTimeout(nbTypingSave); nbTypingSave = 0; NB.unsaved = false; nbSaveFiles(); }
+  }
+  window.nbFlush = nbFlush;
+  /** The tab list came from IndexedDB after the start (it was too big for browser storage): the same checks as at the start. */
+  window.nbAfterLateTabs = function(){
+    if (!NB.loaded){ nbApplyReadOnly(); return; }
+    nbReconcileTabs(); nbAfterSwitch();
+  };
+  window.nbNoteStamp = function(t){ var f = NB.loaded && NB.files[t.nb]; return f ? f.edit || 0 : t.nbAt; };
+  /**
+   * Back from storage, a notebook tab shows its note as the store has it. The tab's own copy wins only when it is
+   * newer: typing that never reached the store before the page closed. The tab list kept is the one the last closed
+   * browser tab wrote, often an older one: its copy of the note is older, and was once saved over the newer note.
+   */
+  function nbReconcileTabs(){
+    var kept = false;
+    tabs.forEach(function(t){
+      var f = t.nb && NB.files[t.nb];
+      if (!f || f.enc || f.deleted || t.secret) return;   // a secret tab keeps no text with the tab list
+      var text = t.id === activeTab ? ta.value : t.text;
+      if (text === nbTextOf(f)) return;
+      // the tab's text was typed after the stored copy's last edit (a push or pull moves `at`, not `edit`; a note
+      // never changed by hand has no `edit`: then anything that came later, a pull too, keeps the stored copy)
+      if (typeof t.nbAt === 'number' && t.nbAt > (f.edit || f.at || 0)){ nbStoreText(f, text); f.edit = t.nbAt; kept = true; return; }
+      t.text = nbTextOf(f);
+      if (t.id === activeTab){ ta.value = t.text; render(); }
+    });
+    if (kept) nbSaveFiles();
+  }
+  addEventListener('pagehide', nbFlush);
+  addEventListener('blur', nbFlush);          // another window side by side takes the focus: it reads the store next
+  document.addEventListener('visibilitychange', function(){ if (document.hidden) nbFlush(); });
+  addEventListener('focus', function(){ nbAdoptFromStore(); });
   function nbScheduleCommit(){
     if (!C || !C.auto) return;
     clearTimeout(NB.timer);
@@ -11045,6 +11339,11 @@ function nbCommitMessage(list){
     el.hidden = !(C && (C.repo || NB.paths.length));
   }
   function nbAutoTick(){
+    if (document.hidden) return;
+    // another tab may have saved meanwhile: this one's copy is brought up to date before it pulls or sends anything
+    nbAdoptFromStore().then(nbAutoTickNow);
+  }
+  function nbAutoTickNow(){
     if (document.hidden) return;
     if (!C || !C.repo || !C.token) return;
     if (Date.now() - NB.lastPull > 5 * 60 * 1000){ NB.lastPull = Date.now(); nbPull({ quiet: true }); }
@@ -11751,7 +12050,7 @@ function nbCommitMessage(list){
       });
       var before = nbTextOf(f), after = nbFmWrite(before, rows);
       nbCloseMini();
-      if (after === before) return;
+      if (after === before || nbHeldRefused(path)) return;
       nbPutNoteText(path, after);
       toast('ویژگی ها ذخیره شد', 'check', { label: 'بازگشت', icon: 'undo', run: function(){ nbPutNoteText(path, before); } });
     };
@@ -11888,7 +12187,7 @@ function nbCommitMessage(list){
     var base = path.replace(/\.(md|markdown|txt)$/i, '');
     var target = base + ' کپی' + ext[0], n = 2;
     while (NB.files[target]){ target = base + ' کپی ' + n + ext[0]; n++; }
-    nbWrite(target, f.text);
+    if (!nbWrite(target, f.text)) return;
     toast('تکثیر شد: ' + nbTitle(target), 'copy');
   }
   /** Attachments live in the repository as blobs; a click downloads them. */
@@ -11929,7 +12228,7 @@ function nbCommitMessage(list){
     var title = (text.match(/^\s{0,3}#{1,3}\s+(.+)$/m) || [])[1] || textTitle(text) || 'یادداشت';
     var path = (folder ? folder.replace(/\/+$/, '') + '/' : '') + nbSlug(title) + '.md';
     if (NB.files[path] && !NB.files[path].deleted){ toast('در آن پوشه یادداشتی با همین نام هست', 'x'); return; }
-    nbWrite(path, text);
+    if (!nbWrite(path, text)) return;
     nbOpen(path);
     toast('در دفترچه ذخیره شد: ' + nbTitle(path), 'cloud');
   }
@@ -11946,7 +12245,7 @@ function nbCommitMessage(list){
       var title = $('nbSaveTitle').value.trim() || textTitle(t.text || '');     // no name given: the text's heading
       var path = (folder ? folder.replace(/\/+$/, '') + '/' : '') + nbSlug(title) + '.md';
       if (NB.files[path] && !NB.files[path].deleted){ toast('در آن پوشه یادداشتی با همین نام هست', 'x'); return; }
-      nbWrite(path, t.text || '');
+      if (!nbWrite(path, t.text || '')) return;   // the tab keeps its text
       t.nb = path; t.name = nbTitle(path);
       NB.section = 'notes';
       nbCloseMini();
@@ -11973,13 +12272,13 @@ function nbCommitMessage(list){
       if (t){ t.text = c.theirs; if (t.id === activeTab){ ta.value = c.theirs; render(); } }
     } else if (how === 'auto'){
       var mg = nbMerge3(c.base || '', c.mine, c.theirs);
-      nbPutFile(c.path, mg.text, c.theirsSha, { base: c.theirs, dirty: true });
+      nbPutFile(c.path, mg.text, c.theirsSha, { base: c.theirs, dirty: true, edit: Date.now() });
       if (t){ t.text = mg.text; if (t.id === activeTab){ ta.value = mg.text; render(); } }
       toast(mg.conflicts.length ? 'ادغام کامل نشد — نسخهٔ من با علامت های تعارض نگه داشته شد' : 'ادغام شد', mg.conflicts.length ? 'x' : 'swap');
     } else if (how === 'mine'){
       var f = NB.files[c.path];
       if (f){
-        f.dirty = true; f.at = Date.now(); f.sha = c.theirsSha; f.base = c.base;
+        f.dirty = true; f.at = f.edit = Date.now(); f.sha = c.theirsSha; f.base = c.base;
         if (t){                                   // keep the open tab and the editor in step with the choice
           t.text = f.text;
           if (t.id === activeTab){ ta.value = f.text; render(); }
@@ -12011,7 +12310,7 @@ function nbCommitMessage(list){
       text = how === 'theirs' ? c.theirs : how === 'auto' ? nbMerge3(c.base || '', c.mine, c.theirs).text : c.mine;
       f.enc = true; f.plain = text; f.basePlain = c.theirs; f.sha = c.theirsSha;
       if (c.theirsCipher){ f.text = f.base = c.theirsCipher; }
-      f.dirty = text !== c.theirs; f.at = Date.now();
+      f.dirty = text !== c.theirs; f.at = f.edit = Date.now();
       if (t){ t.secret = true; t.text = text; if (t.id === activeTab){ ta.value = text; render(); } }
     }
     NB.conflicts = NB.conflicts.filter(function(x){ return x !== c; });
@@ -12079,6 +12378,8 @@ function nbCommitMessage(list){
   /** Opens the dialog to add a collection (index = -1) or edit one; `folder` prefills a new one. */
   function nbCollectionDialog(index, folder){
     var c = index >= 0 ? C.collections[index] : null;
+    // found again by id when saved or removed: another tab's list may have come in meanwhile (nbAdoptedConfig)
+    var place = function(){ for (var i = 0; i < C.collections.length; i++){ if (C.collections[i].id === c.id) return i; } return -1; };
     var name = c ? c.name : (folder ? folder.split('/').pop() : '');
     var kind = c ? (c.calendar || '') : 'day';
     var dir = c ? nbFolderOfPattern(c.path) : (folder || '');
@@ -12116,7 +12417,9 @@ function nbCommitMessage(list){
     if ($('nbColDel')) $('nbColDel').onclick = function(){
       nbCloseMini();
       nbConfirm('حذف مجموعه', '«' + c.name + '» از فهرست مجموعه ها برداشته شود؟ یادداشت ها و قالبش سر جایشان می مانند.', function(){
-        C.collections.splice(index, 1); nbCollectionsChanged(); toast('مجموعه برداشته شد', 'trash');
+        var i = place();
+        if (i === -1){ toast('این مجموعه در تب دیگری برداشته شده', 'x'); return; }
+        C.collections.splice(i, 1); nbCollectionsChanged(); toast('مجموعه برداشته شد', 'trash');
       });
     };
     $('nbMiniOk').onclick = function(){
@@ -12126,11 +12429,13 @@ function nbCommitMessage(list){
       if (tpl.indexOf('new:') === 0){
         var preset = tpl.slice(4), target = 'templates/' + nbSlug(nm) + '.md';
         if (NB.files[target] && !NB.files[target].deleted) target = 'templates/' + nbSlug(nm) + ' ' + Date.now().toString(36).slice(-3) + '.md';
-        nbWrite(target, preset ? NB_TEMPLATES[preset] : '---\ndate: {{date}}\ncreated: {{gdate}}\n---\n# {{title}}\n\n{{cursor}}\n');
+        if (!nbWrite(target, preset ? NB_TEMPLATES[preset] : '---\ndate: {{date}}\ncreated: {{gdate}}\n---\n# {{title}}\n\n{{cursor}}\n')) return;
         tpl = target;
       }
       var col = { id: c ? c.id : 'c' + Date.now().toString(36), name: nm, color: $('nbColColor').value, calendar: $('nbColKind').value || null, path: pattern(), template: tpl };
-      if (c) C.collections[index] = col; else C.collections.push(col);
+      var i = c ? place() : -1;
+      if (c && i === -1){ nbCloseMini(); toast('این مجموعه در تب دیگری برداشته شده — تغییر ذخیره نشد', 'x'); return; }
+      if (c) C.collections[i] = col; else C.collections.push(col);
       nbCloseMini();
       nbCollectionsChanged();
       toast((c ? 'ذخیره شد: ' : 'مجموعه ساخته شد: ') + nm + (tpl && tpl.indexOf('templates/') === 0 && !c ? ' — قالبش را در ' + tpl + ' ویرایش کن' : ''), 'check');
@@ -12151,7 +12456,12 @@ function nbCommitMessage(list){
       // not synced yet: the repository's collections are not known here — writing ours would hide (or overwrite) them
       if (!NB.lastCommit) return;
       var f = NB.files[C.configPath], text = nbConfigText();
-      if (!f || f.deleted || f.text !== text){ nbWrite(C.configPath, text); NB.cfgSeen = text; }
+      if (!f || f.deleted || f.text !== text){
+        // held (another tab changed the collections during this tab's pull or push): not written; its list comes in
+        // here when the pull ends (nbAdoptedConfig) and this change has to be made again
+        if (NB.held[C.configPath]){ toast('مجموعه ها در تب دیگری عوض شده — این تغییر ذخیره نشد؛ چند ثانیهٔ دیگر دوباره انجامش بده', 'x'); return; }
+        if (nbWrite(C.configPath, text)) NB.cfgSeen = text;
+      }
     }, 400);
   }
   /** A config.json that arrived from the repository (another device) is applied here. */
@@ -12160,6 +12470,30 @@ function nbCommitMessage(list){
     var d = NB_DEFAULTS.collections || [];
     if (!Array.isArray(list) || list.length !== d.length) return false;
     return list.every(function(c, i){ return c && d[i] && c.id === d[i].id && c.path === d[i].path; });
+  }
+  /** config.json taken in from another tab's save: its collections (and the rest) are this tab's too, sent or not —
+      a later change here then starts from them instead of putting the older list back. */
+  function nbAdoptedConfig(){
+    var f = NB.files[C.configPath];
+    if (!f || f.deleted || f.text === NB.cfgSeen) return;
+    try {
+      var cfg = JSON.parse(f.text);
+      NB.cfgSeen = f.text;
+      if (Array.isArray(cfg.collections) && cfg.collections.length) C.collections = cfg.collections;
+      if (cfg.weekStart) C.weekStart = cfg.weekStart;
+      if (cfg.attachments) C.attachments = cfg.attachments;
+      // the settings store takes the shared fields only (a list this tab once saved there, stale or refused, goes);
+      // this tab's other settings and sealed tokens are not written over another tab's
+      var cols = C.collections, week = C.weekStart, dir = C.attachments, repo = C.repo, active = C.active || '';
+      idbGet('nb-cfg', 'meta').then(function(s){
+        // one record for every vault: only while it is still this vault's (another tab may have switched since)
+        if (!s || typeof s !== 'object' || s.repo !== repo || (s.active || '') !== active) return;
+        s.collections = cols; s.weekStart = week; s.attachments = dir;
+        return idbSet('nb-cfg', s, 'meta');
+      }).catch(function(){});
+      nbSharedBefore = C.weekStart + '|' + C.attachments;
+      if ($('nbModal') && !$('nbModal').hidden) nbDrawSettings();   // an open form shows the list and week start now in force
+    } catch(e){}
   }
   function nbApplyRepoConfig(){
     var f = NB.files[C.configPath];
@@ -12259,6 +12593,7 @@ function nbCommitMessage(list){
     $('nbMiniOk').onclick = function(){
       var pv = preview();
       var made = nbNewNote(col(), pv.date, $('nbPanelTitle').value.trim(), { folder: folder });
+      if (made.held) return;
       nbCloseMini();
       if (made.exists){ toast('از قبل بود — بازش کردم', 'x'); nbOpen(made.path); return; }
       nbOpen(made.path, made.cursor);
@@ -12581,7 +12916,7 @@ function nbCommitMessage(list){
         }).catch(function(err){ $('nbTestOut').innerHTML = '<span class="nb-warn">' + escapeHtml(err.message) + '</span>'; nbSay('error'); });
       } else if (what === 'tpl'){
         var n = 0;
-        Object.keys(NB_TEMPLATES).forEach(function(p){ if (!NB.files[p]){ nbWrite(p, NB_TEMPLATES[p]); n++; } });
+        Object.keys(NB_TEMPLATES).forEach(function(p){ if (!NB.files[p] && nbWrite(p, NB_TEMPLATES[p])) n++; });
         toast(n ? faNum(n) + ' قالب ساخته شد — با «ارسال» به مخزن می رود' : 'قالب ها از قبل بودند', 'check');
         nbDrawSettings();
       } else if (what === 'zip'){
@@ -12616,7 +12951,7 @@ function nbCommitMessage(list){
           var en = todo[i], path = en.path.replace(/^\.\//, ''), text = nbUtf8Decode(en.data);
           var f = NB.files[path];
           if (!f) nbPutFile(path, text, '', { base: '', dirty: true, isNew: true, deleted: false });
-          else { f.text = text; f.dirty = true; f.deleted = false; f.at = Date.now(); }
+          else { f.text = text; f.dirty = true; f.deleted = false; f.at = f.edit = Date.now(); }
         }
         if (i < n){ nbZipNote('در حال وارد کردن… ' + faNum(i) + ' از ' + faNum(n)); setTimeout(step, 0); return; }
         NB.zipBusy = false;
@@ -12878,6 +13213,7 @@ function nbCommitMessage(list){
   ACTIONS['nb-today'] = { label: 'یادداشت امروز (روزانه)', icon: 'clock', kw: 'notebook today daily journal', run: function(){
     var col = C.collections.filter(function(c){ return c.calendar === 'day'; })[0] || C.collections[0];
     var made = nbNewNote(col, new Date(), '');
+    if (made.held) return;
     nbOpen(made.path, made.cursor);
     if (made.exists) toast('یادداشت امروز از قبل بود', 'x');
   } };
@@ -13060,7 +13396,7 @@ function nbCommitMessage(list){
     var folder = fromPath ? nbFolder(fromPath) : '';
     var target = (folder ? folder + '/' : '') + nbSlug(name) + '.md';
     var linkCtx = nbCtx(new Date(), '', C.weekStart);
-    nbWrite(target, '---\ntype: note\ndate: ' + linkCtx.jdateDash + '\ncreated: ' + linkCtx.gdate + '\ntags: []\n---\n# ' + name + '\n\n');
+    if (!nbWrite(target, '---\ntype: note\ndate: ' + linkCtx.jdateDash + '\ncreated: ' + linkCtx.gdate + '\ntags: []\n---\n# ' + name + '\n\n')) return '';
     nbOpen(target);
     toast('یادداشت تازه ساخته شد: ' + name, 'plus');
     return target;
@@ -13143,13 +13479,13 @@ function nbCommitMessage(list){
     if (from === to) return 0;
     NB.paths.forEach(function(p){
       var f = NB.files[p];
-      if (!f || f.deleted || p.slice(-1) === '/' || f.text.indexOf('[[') === -1) return;
+      if (!f || f.deleted || p.slice(-1) === '/' || f.text.indexOf('[[') === -1 || NB.held[p]) return;   // held: its newer copy comes next
       var text = f.text.replace(/\[\[([^\[\]|]{1,140})(\|[^\[\]]*)?\]\]/g, function(m, target, label){
         if (nbNorm(target) !== from) return m;
         n++;
         return '[[' + newTitle + (label || '') + ']]';
       });
-      if (text !== f.text){ f.text = text; f.dirty = true; f.at = Date.now(); nbRefreshOpenTab(p); }
+      if (text !== f.text){ f.text = text; f.dirty = true; f.at = f.edit = Date.now(); nbRefreshOpenTab(p); }
     });
     if (n) nbPaint(false);
     return n;
@@ -13343,6 +13679,7 @@ function nbCommitMessage(list){
       return;
     }
     var made = nbNewNote(col, date, '');
+    if (made.held) return;
     if (made.exists){
       var when = col.calendar === 'week' ? 'همان هفته' : col.calendar === 'month' ? 'همان ماه' : 'همان روز';
       toast(when + ' یادداشت دارد — بازش کردم', 'check');
@@ -13394,7 +13731,7 @@ function nbCommitMessage(list){
               return;
             }
             nbConfirm('برگرداندن این نسخه', 'متن یادداشت به نسخهٔ ' + sha.slice(0, 7) + ' برگردد؟ (به عنوان یک تغییر تازه ذخیره می شود و با «ارسال» به مخزن می رود)', function(){
-              nbWrite(path, old);
+              if (!nbWrite(path, old)) return;
               var t2 = nbTabFor(path);
               if (t2){ t2.text = old; if (t2.id === activeTab){ ta.value = old; render(); } }
               nbCloseMini();
@@ -13522,11 +13859,17 @@ function nbCommitMessage(list){
       var title = $('nbQuickTitle').value.trim() || textTitle(text);
       var col = C.collections.filter(function(c){ return c.id === $('nbQuickCol').value; })[0] || C.collections[0];
       var made = nbNewNote(col, new Date(), title);
-      if (made.exists) nbWrite(made.path, text);
-      else {
+      if (made.held) return;                   // the dialog stays open with the text
+      if (made.exists){
+        // today's note (say) already has text: the capture goes at its end; the open tab follows (nbPutNoteText)
+        var ex = NB.files[made.path];
+        if (!nbTaskEditable(ex, made.path)){ toast('این یادداشت الان ویرایش نمی شود — متن در همین پنجره ماند', 'x'); return; }
+        var cur = nbTextOf(ex);
+        nbPutNoteText(made.path, cur.trim() ? cur.trimEnd() + '\n\n' + text + '\n' : text + '\n');
+      } else {
         var f = NB.files[made.path];
         var fm = nbParseFm(f.text);
-        nbWrite(made.path, f.text.replace(fm.raw, fm.raw) + '\n' + text + '\n');
+        if (!nbWrite(made.path, f.text.replace(fm.raw, fm.raw) + '\n' + text + '\n')) return;
       }
       nbCloseMini();
       nbOpen(made.path, made.cursor);
@@ -13633,7 +13976,7 @@ function nbCommitMessage(list){
     if (nbVaultBusy) return Promise.resolve(false);
     nbVaultBusy = true;
     toast('در حال رفتن به «' + name + '»…', 'folder', null, 60000);
-    var stopTimers = function(){ clearTimeout(NB.timer); NB.timer = 0; clearTimeout(NB.pullTimer); NB.pullTimer = 0; clearTimeout(nbTypingSave); };
+    var stopTimers = function(){ clearTimeout(NB.timer); NB.timer = 0; clearTimeout(NB.pullTimer); NB.pullTimer = 0; clearTimeout(nbTypingSave); nbTypingSave = 0; };
     stopTimers();
     nbSyncActiveNote();
     return nbVaultWaitIdle().then(function(){
@@ -13855,7 +14198,7 @@ function nbCommitMessage(list){
     if (!pre) return;
     var paths = NB.paths.filter(function(p){
       var f = NB.files[p];
-      return p.indexOf(pre + '/') === 0 && p.slice(-1) !== '/' && nbIsNote(p) && f && !f.deleted && !f.enc && !nbReadOnly(p);
+      return p.indexOf(pre + '/') === 0 && p.slice(-1) !== '/' && nbIsNote(p) && f && !f.deleted && !f.enc && !nbReadOnly(p) && !NB.held[p];
     });
     if (!paths.length){ toast('در این پوشه یادداشت رمزنشده‌ای نیست', 'lock'); return; }
     nbConfirm('رمزگذاری پوشه', faNum(paths.length) + ' یادداشت در «' + pre + '» رمز شود؟ با ارسال بعدی روی مخزن فقط متن رمزشده می‌رود. نام فایل‌ها خوانا می‌ماند.', function(){
@@ -13865,7 +14208,7 @@ function nbCommitMessage(list){
           f.enc = true;
           f.plain = f.plain != null ? f.plain : f.text;
           f.dirty = true;
-          f.at = Date.now();
+          f.at = f.edit = Date.now();
           var tab = nbTabFor(p);
           if (tab) tab.secret = true;
         });
@@ -13899,22 +14242,23 @@ function nbCommitMessage(list){
   /** Turns a note into a secret one (or back): the working copy keeps plaintext, git gets ciphertext. */
   function nbToggleEncrypt(path){
     var f = NB.files[path];
-    if (!f) return;
+    if (!f || nbHeldRefused(path)) return;
     if (f.enc){
       var drop = function(){
         var file = NB.files[path];
-        if (!file || !file.enc || file.plain == null) return;
+        if (!file || !file.enc || file.plain == null || nbHeldRefused(path)) return;
         file.enc = false;
         file.text = file.plain;
         file.plain = null;
         file.localCipher = '';
         file.dirty = true;
-        file.at = Date.now();
+        file.at = file.edit = Date.now();
         var t0 = nbTabFor(path);
         if (t0){
           t0.secret = false;
           t0.text = file.text;
           if (t0.id === activeTab){ ta.value = file.text; render(); }
+          nbShowOpened(path);
         }
         toast('رمزگذاری برداشته شد — با ارسال، متن ساده روی مخزن می رود', 'x');
         nbCountDirty(); nbRender(); nbSaveFiles(); saveState();
@@ -13933,7 +14277,7 @@ function nbCommitMessage(list){
       if (t1) t1.secret = true;
       toast('رمزگذاری فعال شد — از «ارسال» به بعد رمزدار می رود', 'check');
     }
-    f.dirty = true; f.at = Date.now();
+    f.dirty = true; f.at = f.edit = Date.now();
     nbCountDirty(); nbRender(); nbSaveFiles(); saveState();
   }
   function nbEnsurePlain(path){
@@ -13948,6 +14292,7 @@ function nbCommitMessage(list){
         NB.pass = pass;
         f.plain = plain;
         if (f.basePlain == null && !f.dirty) f.basePlain = plain;
+        nbShowOpened(path);
         return true;
       }, function(e){
         if (NB.pass === pass) NB.pass = '';
@@ -14123,7 +14468,7 @@ function nbCommitMessage(list){
       if (NB.files[p] && !NB.files[p].deleted){ toast('یادداشتی با همین نام هست', 'x'); return; }
       var tplText = preset ? (NB.files[preset] ? nbTextOf(NB.files[preset]) : NB_TEMPLATES[preset]) : '';
       var filled = nbFillTemplate(tplText || '---\ndate: {{date}}\ncreated: {{gdate}}\n---\n# {{title}}\n\n{{cursor}}\n', nbCtx(new Date(), title, C.weekStart));
-      nbWrite(p, filled.text);
+      if (!nbWrite(p, filled.text)) return;
       nbOpen(p, filled.cursor);
       toast('یادداشت ساخته شد', 'plus');
     });
@@ -14249,7 +14594,7 @@ function nbCommitMessage(list){
     items.push(null, { label: 'برو به امروز', act: function(){ var t = nbCtx(new Date(), '', C.weekStart); NB.calMonth = { jy: +t.jy, jm: +t.jm }; nbRender(); } });
     return items;
   }
-  function nbTaskEditable(f, path){ return !!f && !f.deleted && !nbReadOnly(path) && !(f.enc && f.plain == null); }
+  function nbTaskEditable(f, path){ return !!f && !f.deleted && !nbReadOnly(path) && !(f.enc && f.plain == null) && !NB.held[path]; }
   /** New text for a note from outside its editor: the working copy, its tab (open or not), the lists, the send queue. */
   function nbPutNoteText(path, text){
     var f = NB.files[path];
@@ -14522,6 +14867,7 @@ function nbCommitMessage(list){
     var dir = nbFolder(t.nb);
     var path = (dir ? dir + '/' : '') + safe + '.md';
     if (NB.files[path] && !NB.files[path].deleted){ toast('یادداشتی با همین نام هست', 'x'); return; }
+    if (nbHeldRefused(path)) return;
     var from = ta.selectionStart, to = ta.selectionEnd;
     var fm = nbCtx(new Date(), '', C.weekStart);
     var body = text.split('\n').slice(1).join('\n');
@@ -14758,10 +15104,16 @@ function nbCommitMessage(list){
       $('nbSendMine').onclick = function(){
         nbCloseMini();
         // mine wins: the repository's current copy becomes the base, so the push replaces it instead of merging
-        if (f && theirs.live && theirs.raw != null){ f.base = theirs.raw; if (f.enc) f.basePlain = theirs.text; }
+        var g = NB.files[row.path] || f;
+        var live = g && theirs.live && theirs.raw != null;
+        if (live){ g.base = theirs.raw; if (g.enc) g.basePlain = theirs.text; }
         var onlyPaths = [row.path].concat(row.from ? [row.from] : []);
         NB.conflicts = NB.conflicts.filter(function(c){ return onlyPaths.indexOf(c.path) === -1; });   // this choice settles them
-        nbPush({ loud: true, only: onlyPaths }).then(function(ok){ nbPendRefresh(); if (ok) nbRefreshOpenTab(row.path, true); });
+        // with the id of that copy too: the send does not take the note for one changed in the repository meanwhile
+        (live ? nbGitBlobSha(theirs.raw) : Promise.resolve('')).then(function(sha){
+          if (sha) g.sha = sha;
+          return nbPush({ loud: true, only: onlyPaths });
+        }).then(function(ok){ nbPendRefresh(); if (ok) nbRefreshOpenTab(row.path, true); });
       };
       if ($('nbTakeTheirs')) $('nbTakeTheirs').onclick = function(){
         nbCloseMini();
@@ -14796,6 +15148,7 @@ function nbCommitMessage(list){
     var info = nbPendLabel(row);
     var what = row.kind === 'new' ? 'این یادداشت تازه برداشته شود؟ (به مخزن نرفته)' : row.kind === 'del' ? 'این یادداشت برگردد؟' : 'تغییرها به نسخهٔ مخزن برگردند؟';
     nbConfirm('دور انداختن: ' + info.label, what, function(){
+      if (nbHeldRefused(row.path)) return;
       var f = NB.files[row.path];
       if (row.att){
         var a = NB.attach[row.path];
@@ -14811,7 +15164,7 @@ function nbCommitMessage(list){
         nbSaveFiles(); nbPendRefresh();
         toast('یادداشت تازه برداشته شد', 'undo', { label: 'بازگشت', icon: 'undo', run: function(){
           if (!keep) return;
-          NB.files[keep.path] = Object.assign({}, keep, { dirty: true, isNew: true, deleted: false });
+          NB.files[keep.path] = Object.assign({}, keep, { dirty: true, isNew: true, deleted: false, at: Date.now() });
           if (NB.paths.indexOf(keep.path) === -1) NB.paths.push(keep.path);
           nbSaveFiles(); nbPendRefresh();
         } });
@@ -14861,6 +15214,7 @@ function nbCommitMessage(list){
       rows.slice().sort(function(a, b){ return (b.kind === 'move') - (a.kind === 'move'); }).forEach(function(row){
         var f = NB.files[row.path];
         if (row.att){ if (NB.attach[row.path]){ delete NB.attach[row.path]; undone++; } return; }
+        if (NB.held[row.path] || (row.from && NB.held[row.from])){ stuck++; return; }   // another tab's newer copy comes first
         if (row.kind === 'move'){ if (nbMoveNote(row.path, row.from)){ var back = NB.files[row.from]; if (back && back.dirty){ nbRevertFile(back); nbRefreshOpenTab(row.from, true); } undone++; } else stuck++; return; }
         if (row.kind === 'new'){
           delete NB.files[row.path];
@@ -14887,7 +15241,7 @@ function nbCommitMessage(list){
     f.enc = nbIsEncrypted(f.text);
     f.plain = f.enc ? (f.basePlain != null ? f.basePlain : null) : null;
     delete f.localCipher;
-    f.dirty = false; f.at = Date.now();
+    f.dirty = false; f.at = f.edit = Date.now();
   }
   function nbMoveTabOutOf(path){
     var t = nbTabFor(path);
@@ -15078,7 +15432,7 @@ function nbCommitMessage(list){
       var folder = $('nbSvFolder').value, nm = $('nbSvName').value.trim() || textTitle(text) || 'یادداشت';
       var path = (folder ? folder + '/' : '') + nbSlug(nm) + '.md';
       if (NB.files[path] && !NB.files[path].deleted){ toast('یادداشتی با همین نام هست', 'x'); return; }
-      nbWrite(path, text);
+      if (!nbWrite(path, text)) return;
       nbCloseMini();
       nbOpen(path);
       toast('در دفترچه ذخیره شد: ' + nbTitle(path), 'cloud');
@@ -17740,7 +18094,7 @@ function nbCommitMessage(list){
           var title = (text.match(/^\s{0,3}#{1,3}\s+(.+)$/m) || [])[1] || name.replace(/\.[^.]+$/, '');
           var path = (folder ? folder.replace(/\/+$/, '') + '/' : '') + nbSlug(title) + '.md';
           if (NB.files[path] && !NB.files[path].deleted){ toast('یادداشتی با همین نام هست: ' + title, 'x'); return; }
-          nbWrite(path, text);
+          if (!nbWrite(path, text)) return;
           toast('یادداشت اضافه شد: ' + nbTitle(path), 'cloud');
           nbRender();
         };
@@ -17936,7 +18290,9 @@ function nbCommitMessage(list){
   document.getElementById('appStyle').textContent += '\n' + NB_CSS;
   nbSlot();
   if (typeof nbShellSync === 'function') nbShellSync();
+  nbApplyReadOnly();
   nbLoad().then(function(){
+    nbReconcileTabs();
     nbStatus(); nbAfterSwitch(); ipSync(); if (!ta.value.trim()) render();
     if (storeGet('mz2-nbopen') === '1') nbSidebar(true, false);   // the drawer stays where it was left
     if (NB.openOnLoad){ var on = NB.openOnLoad; NB.openOnLoad = ''; if (NB.files[on]) nbOpen(on); }
@@ -18039,20 +18395,23 @@ function nbCommitMessage(list){
     if (typeof s.times === 'boolean') optTimes.checked = s.times;
     if (s.cronTz === 0 || s.cronTz === 210) state.cronTz = s.cronTz;
     if (Array.isArray(s.tabs) && s.tabs.length){
-      tabs = s.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: typeof t.name === 'string' ? t.name.slice(0, TAB_NAME_MAX) : '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: typeof t.nb === 'string' ? t.nb : undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, undo: [], redo: [] }; });
+      tabs = s.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: typeof t.name === 'string' ? t.name.slice(0, TAB_NAME_MAX) : '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: typeof t.nb === 'string' ? t.nb : undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, nbAt: typeof t.nbAt === 'number' ? t.nbAt : undefined, undo: [], redo: [] }; });
     }
     if (!tabs.length) tabs = [{ id: tabId(), text: '', fmt: s.fmt || 'auto', undo: [], redo: [] }];
     // the tabs did not fit in browser storage last time: bring them back from IndexedDB
     if (s.tabsInIdb) idbGet('tabs').then(function(full){
       if (!full || full.at !== s.tabsInIdb || !Array.isArray(full.tabs) || full.tabs.length < 2) return;
       var cur = ta.value;
-      tabs = full.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: t.name || '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: t.nb || undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, undo: [], redo: [] }; });
+      tabs = full.tabs.filter(function(t){ return t && t.id && typeof t.text === 'string'; }).map(function(t){ return { id: t.id, name: t.name || '', pinned: !!t.pinned, text: t.text, fmt: t.fmt || 'auto', nb: t.nb || undefined, secret: !!t.secret, src: typeof t.src === 'string' ? t.src : undefined, srcSum: typeof t.srcSum === 'string' ? t.srcSum : undefined, inlineHash: typeof t.inlineHash === 'string' ? t.inlineHash : undefined, nbAt: typeof t.nbAt === 'number' ? t.nbAt : undefined, undo: [], redo: [] }; });
       activeTab = tabs.some(function(t){ return t.id === full.activeTab; }) ? full.activeTab : tabs[0].id;
       currentTab().text = cur; // what the editor shows now wins
       drawTabs();
+      if (window.nbAfterLateTabs) window.nbAfterLateTabs();
     }).catch(function(){});
     activeTab = tabs.some(function(t){ return t.id === s.activeTab; }) ? s.activeTab : tabs[0].id;
     currentTab().text = ta.value;
+    // a note tab shows the text kept with the tab list until the notebook is up (maybe an older copy): not for typing
+    if (currentTab().nb) ta.readOnly = true;
     setView(VIEWS[s.view] && !(ta.value.length > RENDER_LIMIT && s.view !== 'preview') ? s.view : 'preview');
     setSplit(typeof s.split === 'number' ? s.split : 50);
     setSize(SIZES[s.size] ? s.size : 'm');
