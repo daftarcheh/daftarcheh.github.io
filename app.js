@@ -326,7 +326,8 @@ var CSS = [
   'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-head h1{font-size:clamp(1.6em,4vw,2.2em);font-weight:800;line-height:1.35;margin:.2em 0 .45em;padding:0;background:none;border:0;text-wrap:balance;}',
   'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-lede{font-size:1.1em;color:var(--ink);margin:0 0 .9em;}',
   'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-meta{display:flex;flex-wrap:wrap;gap:.35em 1.4em;color:var(--muted);font-size:.85em;}',
-  'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-meta b{color:var(--ink);font-weight:600;}',
+  'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-meta b{color:var(--ink);font-weight:600;}'
+  + 'html body :is(#zoomWrap,.doc):has(>.art-mark) .art-meta>*{min-width:0;overflow-wrap:anywhere;}',
   'html body :is(#zoomWrap,.doc):has(>.art-mark) h2{font-size:1.42em;font-weight:800;line-height:1.45;margin:2.4em 0 .6em;padding-bottom:0;border-bottom:0;text-wrap:balance;}',
   'html body :is(#zoomWrap,.doc):has(>.art-mark) h3{font-size:1.13em;font-weight:700;margin:1.8em 0 .4em;text-wrap:balance;}',
   'html body :is(#zoomWrap,.doc):has(>.art-mark) :not(pre)>code{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.84em;background:color-mix(in srgb,var(--accent) 12%,transparent);color:inherit;padding:1px 6px;border-radius:4px;border:0;}',
