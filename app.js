@@ -857,7 +857,25 @@ var APP_CSS = [
   '  body.nb-nav-on:is(.nb-open,.readmode,.ip-tint) #voFab,body:has(textarea#input:focus) #voFab,body:has(:is(.modal,#deck,#palette,#nbMenu):not([hidden])) #voFab{display:none;}',
   '  body.nb-nav-on:not(.readmode) #work[data-view="preview"] .preview{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));}',
   '}',
-  '@media print{#voFab{display:none !important;}}',
+  '#voBar{position:fixed;z-index:216;left:50%;transform:translateX(-50%);bottom:56px;display:flex;align-items:center;gap:10px;max-width:min(680px,calc(100vw - 20px));padding:8px 14px;border-radius:16px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:.84rem;box-shadow:0 14px 34px -10px rgba(5,8,15,.4);}',
+  '#voBar[hidden]{display:none;}',
+  '#voBar .vo-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--muted);}',
+  '#voBar.on .vo-dot{background:#dc2626;box-shadow:0 0 0 calc(var(--lv,0)*9px) rgba(220,38,38,.25);transition:box-shadow .1s linear;}',
+  '#voBar .vo-clock{flex:none;font-variant-numeric:tabular-nums;}',
+  '#voBar .vo-msg{min-width:0;color:var(--muted);line-height:1.6;}',
+  '#voBar.bad .vo-msg{color:#dc2626;}',
+  '#voBar .vo-acts{display:flex;flex:none;gap:6px;margin-inline-start:auto;}',
+  '#voBar button{height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}',
+  '#voBar .vo-end{border-color:transparent;background:#dc2626;color:#fff;}',
+  '#voBar .vo-end .i{width:15px;height:15px;}',
+  'body.vo-on #voFab{display:none !important;}',
+  'body.vo-on [data-action="voice"]{color:#dc2626 !important;}',
+  'body.vo-on textarea#input{padding-bottom:140px !important;}',
+  'body.vo-on .toast{bottom:112px;}',
+  '@media(max-width:760px){body.nb-nav-on:not(.ip-tint) .toast.has-action{bottom:calc(var(--nb-nav-h,0px) + 80px + env(safe-area-inset-bottom,0px));}body.vo-on .toast{bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 170px + env(safe-area-inset-bottom,0px)) !important;}}',
+  '.vo-fixing [data-vo="rec"],.vo-fixing [data-vo="file"],.vo-fixing #voLang{display:none !important;}',
+  '@media(max-width:760px){#voBar{left:8px;right:8px;transform:none;max-width:none;flex-wrap:wrap;gap:8px;bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 56px + env(safe-area-inset-bottom,0px));}#voBar .vo-msg{flex:1 1 40%;}#voBar button{height:40px;}}',
+  '@media print{#voFab,#voBar{display:none !important;}}',
   '.vo-box{width:min(600px,100%);display:flex;flex-direction:column;}',
   '.vo-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 4px;min-height:0;overflow:auto;}',
   '.vo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}',
@@ -897,7 +915,8 @@ var APP_CSS = [
   '.toast{position:fixed;bottom:52px;left:50%;transform:translate(-50%,12px);display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:14px;font-size:.84rem;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99;max-width:calc(100vw - 32px);box-shadow:0 18px 40px -12px rgba(0,0,0,.4);}',
   '.toast.show{opacity:1;transform:translate(-50%,0);}',
   '.toast .i{width:16px;height:16px;color:var(--accent-2);}',
-  '.toast.has-action{pointer-events:auto;padding-inline-end:8px;}',
+  '.toast.has-action{padding-inline-end:8px;}',
+  '.toast.has-action.show{pointer-events:auto;}',      /* a faded one takes no clicks from what is under it */
   '.toast-act{display:inline-flex;align-items:center;gap:5px;margin-inline-start:6px;border:0;border-radius:9px;padding:5px 11px;cursor:pointer;font:inherit;font-weight:800;color:inherit;background:color-mix(in srgb,var(--bg) 20%,transparent);}',
   '.toast-act:hover{background:color-mix(in srgb,var(--bg) 32%,transparent);}',
   '.toast-act .i{color:inherit;width:14px;height:14px;}',
@@ -7240,7 +7259,9 @@ if (typeof document !== 'undefined'){
     'png-copy': { label: 'کپی تصویر کل سند (برای تلگرام)', icon: 'image', kw: 'png image screenshot copy telegram', run: function(){ pngOfDocument(true); } },
     'png-download': { label: 'دانلود تصویر PNG کل سند', icon: 'image', kw: 'png image screenshot download', run: function(){ pngOfDocument(false); } },
     'fa-edit': { label: 'ویراستار فارسی (نیم‌فاصله، علائم، حروف عربی)', icon: 'spell', kw: 'persian edit zwnj virastar', run: openFaEdit },
-    'voice': { label: 'ویس به متن (فارسی و انگلیسی، روی همین دستگاه)', icon: 'mic', kw: 'voice speech transcribe dictate record audio ogg telegram ضبط صدا گفتار دیکته', run: function(){ window.mizkarVoice.open(); } },
+    'voice': { label: 'میکروفون: هرچه بگویی همان‌جا که مکان‌نماست نوشته می‌شود', icon: 'mic', kw: 'voice speech dictate record ویس ضبط صدا گفتار دیکته', run: function(){ window.mizkarVoice.dictate(); } },
+    'voice-window': { label: 'فایل صوتی به متن (و ضبط بدون یادداشت)', icon: 'mic', kw: 'voice speech transcribe audio ogg telegram ویس به متن صدا تلگرام', run: function(){ window.mizkarVoice.open(); } },
+    'voice-words': { label: 'کلمه‌های من (اسم‌ها و اصطلاح‌ها برای ویس)', icon: 'mic', kw: 'voice words dictionary fix ویس اصلاح کلمه واژه', run: function(){ window.mizkarNotebook.ui.settings('voice'); } },
     'fa-apply': { label: 'اعمال ویرایش', icon: 'check', hidden: true, run: applyFaEdit },
     'fa-close': { label: 'بستن', icon: 'x', hidden: true, run: closeFaEdit },
     'render-all': { label: 'نمایش کامل متن بزرگ', icon: 'file', hidden: true, run: function(){ renderAllFor = ta.value.length; toast('در حال ساخت پیش‌نمایش کامل…', 'file'); setTimeout(render, 50); } },
@@ -11773,7 +11794,7 @@ function nbCommitMessage(list){
       null,
       { label: 'یادداشت جدید', act: function(){ nbNewDialog(); } },
       { label: 'ثبت سریع', act: function(){ nbQuickInbox(''); } },
-      { label: 'ویس به متن', act: function(){ runAction('voice'); } },
+      { label: 'فایل صوتی به متن', act: function(){ runAction('voice-window'); } },
       { label: 'یادداشت امروز', act: function(){ if (ACTIONS['nb-today']) ACTIONS['nb-today'].run(); } },
       null,
       { label: 'پوشهٔ جدید', act: function(){ nbNewFolder(''); } },
@@ -12750,6 +12771,7 @@ function nbCommitMessage(list){
     ['cols', 'folder', 'مجموعه ها', 'پوشه + تقویم + قالب'],
     ['notes', 'cal', 'یادداشت ها و تقویم', 'هفته، پیوست ها، فقط خواندنی'],
     ['view', 'sliders', 'متن و ظاهر', 'اندازه، رنگ، تم، جهت'],
+    ['voice', 'mic', 'ویس و کلمه‌های من', 'اسم‌ها و اصطلاح‌ها، زبان، مدل'],
     ['shares', 'link', 'اشتراک‌ها', 'لینک های گیست، برداشتن'],
     ['security', 'lock', 'امنیت', 'قفل توکن، یادداشت های رمزدار'],
     ['about', 'file', 'درباره', 'نسخه، کلیدهای میانبر']
@@ -12851,6 +12873,7 @@ function nbCommitMessage(list){
     $('nbSetTitle').textContent = cur ? cur[2] : 'تنظیمات';
     $('nbModalBody').innerHTML = cur ? nbSetSectionHtml(cur[0]) : '';
     if (cur && cur[0] === 'view' && $('nbSetViewSlot')) $('nbSetViewSlot').appendChild(nbSetViewBox());
+    if (cur && cur[0] === 'voice') window.mizkarVoice.settings($('nbModalBody'));
     if (cur && cur[0] === 'shares') nbSharesFill(NB.shareFilter || '');
     if (!cur || cur[0] !== 'shares') NB.shareFilter = '';
     if (!m.dataset.wired){ m.dataset.wired = '1'; nbWireSettings(m); }
@@ -16003,7 +16026,7 @@ function nbCommitMessage(list){
     else if (what === 'temps'){ NB.section = 'temps'; nbSidebar(true); nbRender(); }
     else if (what === 'new') nbNewDialog(C.collections[0] && C.collections[0].id, null, new Date());
     else if (what === 'quick') nbQuickInbox();
-    else if (what === 'voice') runAction('voice');
+    else if (what === 'voice') runAction('voice-window');
     else if (what === 'clip') window.mizkarTemp.clip();
     else if (what === 'blank') window.mizkarTemp.blank();
     else if (what === 'tasks'){ NB.section = 'tasks'; nbSidebar(true); nbRender(); }
@@ -16079,7 +16102,7 @@ function nbCommitMessage(list){
     voice.type = 'button';
     voice.dataset.action = 'voice';
     voice.setAttribute('aria-label', 'ویس به متن');
-    voice.setAttribute('data-tip', 'ویس به متن: ضبط یا فایل صوتی');
+    voice.setAttribute('data-tip', 'بگو تا همان‌جا که مکان‌نماست نوشته شود');
     voice.innerHTML = icon('mic') + '<span>ویس</span>';
     var fab = document.createElement('button');
     fab.id = 'voFab';
@@ -16103,7 +16126,7 @@ function nbCommitMessage(list){
     bar.insertBefore(tools, pal || null);
     var TOOL_ITEMS = [
       ['open', 'باز کردن فایل…'], ['toolbox', 'جعبه‌ابزار (Base64، URL، Hash، UUID…)'], ['net-calc', 'ماشین‌حساب شبکه'],
-      ['time-convert', 'تبدیل زمان و تاریخ شمسی'], ['compare', 'مقایسهٔ دو متن یا JSON'], ['fa-edit', 'ویراستار فارسی'], ['voice', 'ویس به متن'],
+      ['time-convert', 'تبدیل زمان و تاریخ شمسی'], ['compare', 'مقایسهٔ دو متن یا JSON'], ['fa-edit', 'ویراستار فارسی'], ['voice-window', 'فایل صوتی به متن'],
       ['convert', 'تبدیل فرمت'], ['present', 'ارائه (اسلاید)'], null,
       ['theme', 'تم: خودکار / روشن / تیره'], ['dir', 'جهت پایه: راست‌به‌چپ / چپ‌به‌راست'], ['install', 'نصب به‌عنوان برنامه']
     ];
@@ -16281,7 +16304,7 @@ function nbCommitMessage(list){
       null,
       { label: 'یادداشت جدید', act: function(){ nbNewDialog(); } },
       { label: 'ثبت سریع', act: function(){ nbQuickInbox(); } },
-      { label: 'ویس به متن', act: function(){ runAction('voice'); } },
+      { label: 'فایل صوتی به متن', act: function(){ runAction('voice-window'); } },
       { label: 'یادداشت امروز', act: function(){ if (ACTIONS['nb-today']) ACTIONS['nb-today'].run(); } },
       null,
       { label: 'همگام سازی: ' + (($('nbSync') && $('nbSync').textContent) || 'دفترچه'), act: function(){ nbToggleSyncPop(null); } },
@@ -17833,6 +17856,68 @@ function nbCommitMessage(list){
       ta.scrollTop = Math.max(0, ipCaretTop(pos) - (topY - ta.getBoundingClientRect().top));
     }, 0);
   }
+  /* Where a press on the page that is being read would be in the source: kept as the place itself, worked out when asked for. */
+  var IP_WORD = /[\p{L}\p{N}\u200c]+/gu;
+  function ipSpot(e){
+    var el = e.target, node = null, off = 0;
+    if (!el.closest || el.closest('a, button, input, textarea, select, .box, .cbtn, .eltools, .elbtn, .nb-props')) return null;
+    try {
+      if (document.caretPositionFromPoint){ var p = document.caretPositionFromPoint(e.clientX, e.clientY); if (p){ node = p.offsetNode; off = p.offset; } }
+      else if (document.caretRangeFromPoint){ var r = document.caretRangeFromPoint(e.clientX, e.clientY); if (r){ node = r.startContainer; off = r.startOffset; } }
+    } catch (err) {}
+    var block = el.closest(IP_BLOCKS) || ipBlockAtY(e.clientY);
+    return block && zoomWrap.contains(block) && !block.closest('.nb-props') ? { block: block, node: node, off: off } : null;
+  }
+  /** The part of a source line that a table cell came from: from its pipe to the next one. */
+  function ipCellBounds(row, k){
+    var pipes = [];
+    for (var i = 0; i < row.length; i++){ if (row[i] === '\\') i++; else if (row[i] === '|') pipes.push(i); }
+    if (!/^\s*\|/.test(row)) pipes.unshift(-1);
+    if (pipes[k] === undefined) return [0, row.length];
+    return [pipes[k] + 1, pipes[k + 1] === undefined ? row.length : pipes[k + 1]];
+  }
+  /** After the word that was pressed (never inside a link or its marks), else the end of its line. null: the page was drawn again since. */
+  function ipPlace(spot){
+    var block = spot.block;
+    if (!block.isConnected) return null;
+    var lines = ta.value.split('\n'), line = Math.max(0, Math.min(ipLineOf(block), lines.length - 1)), word = '', nth = 0;
+    if (spot.node && spot.node.nodeType === 3 && block.contains(spot.node)){
+      var r = document.createRange();
+      r.setStart(block, 0); r.setEnd(spot.node, Math.min(spot.off, spot.node.length));
+      var before = r.toString();
+      if (block.tagName === 'PRE'){
+        line = Math.min(lines.length - 1, line + before.split('\n').length - 1);
+        before = before.slice(before.lastIndexOf('\n') + 1);
+      }
+      var rest = /^[\p{L}\p{N}\u200c]*/u.exec(spot.node.data.slice(spot.off))[0], words = (before + rest).match(IP_WORD) || [];
+      word = ipNorm(words[words.length - 1] || '');
+      nth = words.filter(function(w){ return ipNorm(w) === word; }).length;
+    }
+    var row = lines[line], cell = block.closest('td, th');
+    var b = cell ? ipCellBounds(row, cell.cellIndex) : [0, row.length], part = row.slice(b[0], b[1]);
+    var at = part.replace(/\s+$/, '').length, m, seen = 0;
+    IP_WORD.lastIndex = 0;
+    while (word && (m = IP_WORD.exec(part))) if (ipNorm(m[0]) === word && ++seen === nth){ at = m.index + m[0].length; break; }
+    part.replace(/!?\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|`[^`]+`/g, function(s, i){ if (i < at && at < i + s.length) at = i + s.length; return s; });
+    at += /^[*_~]*/.exec(part.slice(at))[0].length;
+    var pos = b[0] + at;
+    for (var i = 0; i < line; i++) pos += lines[i].length + 1;
+    return { pos: pos, top: block.getBoundingClientRect().top };
+  }
+  /** The source, with the caret at `pos` (kept at the height it was read at). Without `focus` no keyboard comes up. */
+  function ipOpenAt(pos, top, focus){
+    ip.outsideUntil = Date.now() + 1400;
+    if (state.view === 'preview'){ setView('editor'); saveState(); }
+    if (typeof syncInputDir === 'function') syncInputDir();
+    ipTint();
+    if (focus){
+      try { ta.focus({ preventScroll: true }); } catch (err) { ta.focus(); }
+      ta.setSelectionRange(pos, pos);
+    }
+    var box = ta.getBoundingClientRect(), y = typeof top === 'number' ? Math.max(0, Math.min(top - box.top, box.height * 0.6)) : box.height * 0.4;
+    ta.scrollTop = Math.max(0, ipCaretTop(pos) - y);
+  }
+  window.ipSpot = ipSpot; window.ipPlace = ipPlace; window.ipOpenAt = ipOpenAt; window.ipCaretTop = ipCaretTop;
   /** The rendered block at height `y` on screen: the smallest one that spans it (a list item, not its whole list),
       else the last one above it. */
   function ipBlockAtY(y){
@@ -17894,7 +17979,7 @@ function nbCommitMessage(list){
   });
   // a press on the dark page around the sheet (not the text box) ends editing; judged where it starts
   // so a selection dragged out of the text never counts. «تمام» stays phone-only.
-  var IP_STAY = 'textarea, .mdbar, #voFab, .pane-head, #nbNav, #nbTop, .bar, .tabs, .status, .modal, .pop, .ctx-menu, #nbMenu, #nbMini, #nbMini2, #nbModal, .findbar, #palette, .toast, .fabs';
+  var IP_STAY = 'textarea, .mdbar, #voFab, #voBar, .pane-head, #nbNav, #nbTop, .bar, .tabs, .status, .modal, .pop, .ctx-menu, #nbMenu, #nbMini, #nbMini2, #nbModal, .findbar, #palette, .toast, .fabs';
   document.addEventListener('mousedown', function(e){
     if (state.view !== 'editor' || e.button !== 0) return;
     if (e.detail > 1) return;                                 // the second press of a double-click is still the gesture that opened the editor
@@ -18706,6 +18791,8 @@ function nbCommitMessage(list){
   /* segs: what was said so far, a paragraph each: { pcm, lang, words, edited } — a new recording adds one.
      phase: '' (nothing going on), 'mic' (the permission question), 'rec', 'work' (writing the text). */
   var V = { phase: '', segs: [], eng: null, worker: null, job: 0, lang: storeGet(LANG_KEY) === 'en' ? 'en' : 'fa', sel: null, panel: false, got: {}, have: false, notKept: false };
+  /* Dictation goes straight into the text, apart from segs: V.rec.at while speaking, V.inl until its text is in place,
+     V.last once it is (its words can still be corrected), V.fix while the window is open on it. */
   var idleTimer = 0;
   /** The engine with the model of one language: one at a time is in memory. */
   function engine(lang){
@@ -18734,6 +18821,7 @@ function nbCommitMessage(list){
             dropOldFiles();
             drawState();
             resolve(w);
+            pump();                                                        // what was said while it was loading
           } else if (e.data.type === 'error' && e.data.during === 'init') reject(new Error(e.data.text));
           else onWorker(e.data);
         };
@@ -18809,7 +18897,7 @@ function nbCommitMessage(list){
     keepAwake(rec);
   });
   // leaving the page with something said and not placed asks first
-  window.addEventListener('beforeunload', function(e){ if (V.phase || V.segs.length){ e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function(e){ if (V.phase || V.segs.length || V.inl){ e.preventDefault(); e.returnValue = ''; } });
   function micError(err){
     var n = err && err.name;
     if (n === 'NotAllowedError' || n === 'SecurityError') return 'اجازهٔ میکروفون داده نشد. از تنظیمات سایت در مرورگر روشنش کن.';
@@ -18817,11 +18905,15 @@ function nbCommitMessage(list){
     if (n === 'NotReadableError') return 'میکروفون دست برنامهٔ دیگری است.';
     return 'میکروفون باز نشد: ' + (err && err.message || err);
   }
-  function startRec(){
+  /** `at`: the place in the text to write at (dictation); without it the recording belongs to the window. */
+  function startRec(at){
     if (V.phase) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode){ V.err = 'این مرورگر ضبط صدا ندارد.'; draw(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode){
+      if (at) toast('این مرورگر ضبط صدا ندارد', 'x'); else { V.err = 'این مرورگر ضبط صدا ندارد.'; draw(); }
+      return;
+    }
     V.phase = 'mic'; V.err = ''; V.sel = null;
-    var rec = V.rec = { chunks: [], n: 0, peak: 0, level: 0, sent: 0, waiting: false, words: [], open: [], raw: true, lang: V.lang };
+    var rec = V.rec = { chunks: [], n: 0, peak: 0, level: 0, sent: 0, waiting: false, words: [], open: [], raw: true, lang: V.lang, at: at || null };
     draw();
     engine(rec.lang).catch(function(err){ if (V.rec === rec){ V.err = errText(err); draw(); } });       // the download runs beside the recording
     function onPcm(a){
@@ -18838,6 +18930,7 @@ function nbCommitMessage(list){
       }
       pump();
       drawTime();
+      if (rec.at && !sameTab(rec.at)){ stopRec(); return; }                 // another tab came in front: what was said so far belongs to the first
       if (rec.n >= MAX_MIC * RATE){ toast('ضبط به سقف ' + faNum(MAX_MIC / 60) + ' دقیقه رسید', 'clock'); stopRec(); }
     }
     openMic(true, onPcm).then(function(m){
@@ -18849,7 +18942,9 @@ function nbCommitMessage(list){
       draw();
     }).catch(function(err){
       if (V.rec !== rec) return;
-      V.rec = null; V.phase = ''; V.err = micError(err);
+      V.rec = null; V.phase = '';
+      if (rec.at){ V.err = ''; toast(micError(err), 'x'); if (!V.ready) stopEngine(); }
+      else V.err = micError(err);
       draw();
     });
   }
@@ -18876,7 +18971,8 @@ function nbCommitMessage(list){
     if (rec.lock) rec.lock.release().catch(function(){});
     if (rec.n < RATE * 0.3){ draw(); return; }
     var seg = { pcm: joinPcm(rec.chunks), lang: rec.lang, words: null, draft: rec.words.concat(rec.open) };
-    V.segs.push(seg);
+    if (rec.at){ seg.at = rec.at; V.inl = seg; }
+    else V.segs.push(seg);
     write(seg);
   }
 
@@ -18909,6 +19005,7 @@ function nbCommitMessage(list){
         else if (e.type === 'partial') rec.open = e.open.concat(e.tail);
       });
       drawText();
+      if (rec.at) writeSoon(rec);
       pump();
     } else if (m.type === 'progress'){
       if (m.id === V.job){ V.done = m.done; drawState(); }
@@ -18917,6 +19014,7 @@ function nbCommitMessage(list){
       V.phase = '';
       V.now.words = applyFixes(m.words, loadFixes());
       V.now.draft = null; V.now.edited = false; V.now.lang = V.nowLang;
+      if (V.now === V.inl){ place(V.inl); if (!V.phase && unwritten()) write(unwritten()); return; }
       var old = V.before;
       V.before = null;
       if (old && old.seg === V.now) toast('دوباره نوشته شد', 'refresh', { label: 'متن قبلی', run: function(){ old.seg.words = old.words; old.seg.lang = old.lang; old.seg.edited = true; V.sel = null; draw(); } }, 8000);
@@ -18961,6 +19059,207 @@ function nbCommitMessage(list){
   function clear(){ stopPlay(); V.segs = []; V.sel = null; V.err = ''; }
   function fullText(){ return V.segs.map(function(s){ return s.words ? wordsText(s.words) : ''; }).filter(Boolean).join('\n\n'); }
 
+  /* --- dictation: what is said is written where the caret is, while it is being said --- */
+  /* at: { tab, from, to } is the part of the text that is ours, `was` the whole text as we left it: whatever changes in it
+     since (typing, a sync) moves our part along. An edit inside our part makes it the user's: from there on (`since`,
+     seconds) only what is said later is written, after it. */
+  var spot = { kind: '', tab: '' }, liveTimer = 0, waitTimer = 0, strip = null, asked = false;
+  function answered(){ if (asked){ asked = false; toastEl.classList.remove('show'); } }      // «اول جایی از متن بزن» goes once a place is chosen
+  function sawCaret(){ var t = currentTab(); spot = { kind: 'ta', tab: t ? t.id : '' }; answered(); }
+  ['focus', 'click', 'keyup'].forEach(function(n){ ta.addEventListener(n, sawCaret); });
+  zoomWrap.addEventListener('click', function(e){
+    var t = currentTab(), s = window.ipSpot(e);
+    if (t && s){ spot = { kind: 'page', tab: t.id, at: s }; answered(); }
+  }, true);
+  function sameTab(at){ var t = currentTab(); return !!t && t.id === at.tab; }
+  /** Where the user put the caret in the page in front: in the source, or by pressing on a word of the page being read. */
+  function caretPlace(){
+    var t = currentTab(), typing = state.view !== 'preview' || document.body.classList.contains('drawer-open');
+    if (typing && (document.activeElement === ta || (spot.kind === 'ta' && spot.tab === t.id))) return { pos: ta.selectionEnd, seen: true };
+    return state.view !== 'editor' && spot.kind === 'page' && spot.tab === t.id ? window.ipPlace(spot.at) : null;
+  }
+  /** The microphone button: starts writing at the caret, and ends it. */
+  function dictate(){
+    if (V.rec && V.rec.at){ if (V.phase === 'mic') cancel(); else stopRec(); return; }
+    if (V.inl){ toast(V.phase === 'work' ? 'هنوز دارم قبلی را می‌نویسم' : 'اول تکلیف ویس قبلی را در نوار پایین روشن کن', 'clock'); return; }
+    var t = currentTab();
+    if (V.phase || !t || (!t.nb && !ta.value.trim() && document.activeElement !== ta)){ open(); return; }      // home, or a file is being written
+    if (ta.readOnly){ toast('این یادداشت الان ویرایش نمی‌شود', 'lock'); return; }
+    var p = caretPlace();
+    if (p){ begin(p); return; }
+    toast('اول جایی از متن بزن تا همان‌جا بنویسم', 'pen', { label: 'آخر متن بنویس', icon: 'mic', run: function(){
+      var now = currentTab();
+      if (now === t && !ta.readOnly && !V.phase) begin({ pos: ta.value.replace(/\s+$/, '').length, end: true });
+    } }, 9000);
+    asked = true;
+  }
+  function begin(p){
+    answered();
+    var phone = window.innerWidth <= 760;
+    if (!p.seen) window.ipOpenAt(p.pos, p.top, !phone);                   // on a phone no keyboard: it would cover what is being written
+    look();
+    startRec({ tab: currentTab().id, from: p.pos, to: p.pos, was: ta.value, since: 0, heard: 0, end: !!p.end, follow: true });
+  }
+  /** Finds our part again after changes that are not ours; false: it was edited, and is the user's from now on. */
+  function track(at){
+    var v = ta.value, w = at.was, p = 0, s = 0, most = Math.min(v.length, w.length), by = v.length - w.length;
+    if (v === w) return true;
+    while (p < most && v.charCodeAt(p) === w.charCodeAt(p)) p++;
+    while (s < most - p && v.charCodeAt(v.length - 1 - s) === w.charCodeAt(w.length - 1 - s)) s++;
+    var end = w.length - s;                                                // w[p..end) became v[p..end+by)
+    at.was = v;
+    if (end <= at.from){ at.from += by; at.to += by; return true; }
+    if (p >= at.to) return true;
+    at.from = at.to = Math.max(p, Math.max(end, at.to) + by);
+    at.since = at.heard; at.end = false;
+    return false;
+  }
+  /** Our part becomes `text`, with the space it needs around it. `once`: as one step of the browser's own undo. */
+  function put(at, text, once){
+    var v = ta.value, before = v.slice(0, at.from), after = v.slice(at.to), full = '';
+    if (/^\s*(\||>|#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(before.slice(before.lastIndexOf('\n') + 1))) text = text.replace(/\s*\n+\s*/g, ' ');     // a row, an item or a heading is one line
+    if (text) full = (at.end ? (!before.trim() ? '' : /\n\n$/.test(before) ? '' : /\n$/.test(before) ? '\n' : '\n\n') : before && !/[\s(«"“\[{]$/.test(before) ? ' ' : '')
+      + text + (after && !/^[\s،؛؟,;:!?.…)»"”\]}]/.test(after) ? ' ' : '');
+    var same = full === v.slice(at.from, at.to), here = document.activeElement === ta;
+    if (same && !(once && here)) return;
+    var s = ta.selectionStart, e = ta.selectionEnd, from = at.from, to = at.to, by = full.length - (to - from), top = ta.scrollTop;
+    function moved(x){ return x >= to ? x + by : x <= from ? x : Math.min(x, from + full.length); }
+    at.to = from + full.length;
+    at.was = before + full + after;
+    var done = false;
+    if (once && here && full){
+      ta.setRangeText('', from, to, 'end');
+      ta.setSelectionRange(from, from);
+      try { done = document.execCommand('insertText', false, full); } catch(err){}
+      if (!done) ta.setRangeText(full, from, from, 'end');
+    } else ta.setRangeText(full, from, to, 'preserve');
+    if (here){ ta.setSelectionRange(moved(s), moved(e)); ta.scrollTop = top; }
+    if (!done) ta.dispatchEvent(new Event('input', { bubbles: true }));
+    if (at.follow && ta.clientHeight){
+      var y = window.ipCaretTop(at.to), low = strip && !strip.hidden ? Math.max(0, ta.getBoundingClientRect().bottom - strip.getBoundingClientRect().top) : 0;
+      if (y < ta.scrollTop || y > ta.scrollTop + ta.clientHeight - low - 48) ta.scrollTop = Math.max(0, y - (ta.clientHeight - low) * 0.5);
+    }
+  }
+  ['wheel', 'touchmove'].forEach(function(n){ ta.addEventListener(n, function(){ if (V.rec && V.rec.at) V.rec.at.follow = false; }, { passive: true }); });
+  function laterThan(sec){ return function(w){ return !sec || w.start == null || (w.start + w.end) / 2 > sec; }; }
+  function writeSoon(rec){
+    if (liveTimer) return;
+    liveTimer = setTimeout(function(){
+      liveTimer = 0;
+      if (V.rec !== rec || !sameTab(rec.at) || ta.readOnly) return;
+      track(rec.at);
+      var words = rec.words.concat(rec.open).filter(laterThan(rec.at.since));
+      if (!words.length) return;
+      put(rec.at, wordsText(applyFixes(words, loadFixes())));
+      rec.at.heard = words[words.length - 1].end || rec.at.heard;
+    }, 250);
+  }
+  /** The careful pass is done: its text takes the place of the live one, as soon as that page is in front. */
+  function place(seg, tries){
+    clearTimeout(waitTimer);
+    if (V.inl !== seg) return;
+    var at = seg.at;
+    if (!tabs.some(function(t){ return t.id === at.tab; }) || tries > 20){ toWindow(seg); return; }
+    if (!sameTab(at) || ta.readOnly){
+      if (!tries && !sameTab(at)) toast('متن ویس آماده است؛ به همان صفحه که برگردی نوشته می‌شود', 'mic', { label: 'برگشتن', icon: 'undo', run: function(){ if (V.inl === seg) switchTab(at.tab); } }, 9000);
+      waitTimer = setTimeout(function(){ place(seg, sameTab(at) ? (tries || 0) + 1 : tries || 0.5); }, 500);
+      draw();
+      return;
+    }
+    track(at);
+    seg.words = seg.words.filter(laterThan(at.since));
+    var text = wordsText(seg.words), had = at.to > at.from;
+    if (text) put(at, text, true);
+    V.inl = null;
+    restLater();
+    if (text){ V.last = seg; toast('نوشته شد', 'check', { label: 'اصلاح کلمه‌ها', icon: 'pen', run: function(){ open(seg); } }, 10000); }
+    else if (!had) toast('حرفی شنیده نشد', 'x');
+    draw();
+  }
+  /** Its page is gone (or the engine failed): nothing that was said is lost, it waits in the window. */
+  function toWindow(seg){
+    V.inl = null;
+    delete seg.at;
+    V.segs.push(seg);
+    draw();
+    toast(seg.words ? 'آن صفحه بسته شد؛ متن ویس در پنجرهٔ ویس ماند' : 'ضبط در پنجرهٔ ویس ماند', 'mic', { label: 'دیدن', icon: 'eye', run: function(){ open(); } }, 9000);
+  }
+  function cancel(){
+    var rec = V.rec, at = rec.at;
+    V.rec = null; V.phase = ''; V.err = '';
+    closeMic(rec.mic);
+    if (rec.lock) rec.lock.release().catch(function(){});
+    if (!V.ready) stopEngine(); else restLater();                         // a download that was not wanted ends too
+    if (sameTab(at) && !ta.readOnly && track(at)) put(at, '');
+    draw();
+    if (rec.n < RATE) return;
+    var seg = { pcm: joinPcm(rec.chunks), lang: rec.lang, words: null, at: at };
+    toast('پاک شد', 'trash', { label: 'بازگشت', run: function(){ if (!V.phase && !V.inl){ V.inl = seg; write(seg); } } }, 8000);
+  }
+  /** «بستن» while the text is being written, or after an error: the live text stays; without one the recording is kept. */
+  function letGo(){
+    var seg = V.inl;
+    V.job++; V.phase = ''; V.err = '';
+    stopEngine();
+    if (seg.at.to > seg.at.from){ V.inl = null; draw(); } else toWindow(seg);
+  }
+  /** The other language, from the first word: the same recording goes to the other model. */
+  function otherLang(){
+    var rec = V.rec;
+    if (!rec || !rec.at) return;
+    V.lang = rec.lang = rec.lang === 'fa' ? 'en' : 'fa';
+    storeSet(LANG_KEY, V.lang);
+    rec.sent = 0; rec.waiting = false; rec.words = []; rec.open = [];
+    rec.at.heard = rec.at.since;
+    V.live = null; V.err = '';
+    look();
+    engine(rec.lang).catch(function(err){ if (V.rec === rec){ V.err = errText(err); draw(); } });
+    draw();
+  }
+  function drawStrip(){
+    var rec = V.rec && V.rec.at ? V.rec : null, on = !!(rec || V.inl);
+    document.body.classList.toggle('vo-on', on);
+    if (!strip){
+      if (!on) return;
+      strip = document.createElement('div');
+      strip.id = 'voBar'; strip.dir = 'rtl';
+      strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'نوشتن با صدا');
+      strip.innerHTML = '<span class="vo-dot"></span><b class="vo-clock"></b><span class="vo-msg" aria-live="polite"></span><span class="vo-acts"></span>';
+      document.body.appendChild(strip);
+      strip.addEventListener('mousedown', function(e){ e.preventDefault(); });       // the caret stays in the text
+      strip.addEventListener('click', function(e){
+        var b = e.target.closest('[data-vb]');
+        if (!b) return;
+        switch (b.dataset.vb){
+          case 'stop': if (V.rec) stopRec(); break;
+          case 'cancel': if (V.rec) cancel(); break;
+          case 'lang': otherLang(); break;
+          case 'again': if (V.inl) write(V.inl); break;
+          case 'close': if (V.inl) letGo(); break;
+        }
+      });
+    }
+    strip.hidden = !on;
+    if (!on) return;
+    var got = Object.keys(V.got).reduce(function(s, k){ return s + V.got[k]; }, 0), loading = V.eng && !V.ready;
+    var load = !loading ? '' : V.have ? 'آماده کردن مدل…' : 'دانلود مدل (فقط بار اول): ' + mb(got) + ' از ' + mb(sizeAll(V.engLang)) + ' مگابایت';
+    var msg = V.err ? V.err + (rec ? ' ضبط ادامه دارد.' : '')
+      : V.phase === 'mic' ? 'منتظر اجازهٔ میکروفون…'
+      : rec ? (load ? load + ' — تو حرفت را بزن' : 'بگو، می‌نویسم')
+      : V.phase === 'work' ? load || 'مرتب کردن متن…' + (V.done ? ' ' + faNum(Math.round(V.done * 100)) + '٪' : '') : 'منتظر برگشتن به همان صفحه';
+    function b(what, cls, html, label){ return '<button type="button" class="' + cls + '" data-vb="' + what + '"' + (label ? ' aria-label="' + label + '" title="' + label + '"' : '') + '>' + html + '</button>'; }
+    var acts = rec ? b('lang', 'vo-chip', LANGS[rec.lang], 'زبان گفتار: ' + LANGS[rec.lang] + '؛ بزن تا عوض شود') + b('cancel', 'vo-chip', 'لغو') + b('stop', 'vo-end', icon('stop') + 'پایان')
+      : V.phase === 'work' ? b('close', 'vo-chip', 'بستن')
+      : V.err ? b('again', 'vo-end', icon('refresh') + 'دوباره') + b('close', 'vo-chip', 'بستن') : b('close', 'vo-chip', 'بستن');
+    strip.classList.toggle('on', V.phase === 'rec');
+    strip.classList.toggle('bad', !!V.err);
+    strip.querySelector('.vo-msg').textContent = msg;
+    var a = strip.querySelector('.vo-acts');
+    if (a.dataset.now !== acts){ a.dataset.now = acts; a.innerHTML = acts; }          // a button is not replaced under the finger
+    strip.querySelector('.vo-clock').hidden = !rec;
+    drawTime();
+  }
+
   /* --- playing one place of a recording --- */
   var player = null;
   function stopPlay(){ if (player){ try { player.stop(); } catch(e){} player = null; } }
@@ -19001,19 +19300,21 @@ function nbCommitMessage(list){
     box.addEventListener('click', onClick);
     el('voInput').addEventListener('change', function(){ var f = this.files[0]; this.value = ''; readFile(f); });
     box.addEventListener('keydown', function(e){
-      if (e.key !== 'Enter' || e.isComposing) return;
-      if (e.target.id === 'voWord'){ e.preventDefault(); saveWord(); }
-      else if (e.target.id === 'voNew'){ e.preventDefault(); addWord(); }
+      if (e.key === 'Enter' && !e.isComposing && e.target.id === 'voWord'){ e.preventDefault(); saveWord(); }
+      else onWordsKey(e);
     });
   }
-  function open(){
+  /** `seg`: a dictation that is already in the text, opened to correct its words there. */
+  function open(seg){
+    if (V.inl || (V.rec && V.rec.at)){ toast('اول نوشتنی که در جریان است تمام شود', 'clock'); return; }
+    V.fix = seg && seg.at ? seg : null; V.sel = null;
     if (!box) build();
     if (window.innerWidth <= 760 && window.nbPhoneLeavePanel) window.nbPhoneLeavePanel();
     clearTimeout(idleTimer);
     box.hidden = false;
     look();
     draw();
-    el('voRec').focus({ preventScroll: true });                          // typing must not go into the note behind
+    (V.fix ? box.querySelector('[data-vo="close"]') : el('voRec')).focus({ preventScroll: true });                          // typing must not go into the note behind
   }
   function look(){ var l = V.lang; haveModel(l).then(function(h){ if (l === V.lang){ V.have = h; drawState(); drawWords(); } }); }
   /** Closing never loses anything: a running recording ends and is written, and the text waits here. */
@@ -19023,6 +19324,7 @@ function nbCommitMessage(list){
     if (V.phase === 'mic'){ V.rec = null; V.phase = ''; }
     stopRec();
     box.hidden = true;
+    V.fix = null; V.sel = null;
     restLater();
   }
   function clock(sec){ sec = Math.floor(sec); return faNum(Math.floor(sec / 60)) + ':' + ('0' + sec % 60).slice(-2).replace(/\d/g, function(d){ return '۰۱۲۳۴۵۶۷۸۹'[d]; }); }
@@ -19030,13 +19332,20 @@ function nbCommitMessage(list){
   function sizeAll(lang){ var f = filesOf(lang); return Object.keys(f).reduce(function(s, k){ return s + f[k].size; }, 0); }
   function bar(part){ return '<progress max="1" value="' + part + '"></progress>'; }
   function drawTime(){
+    if (V.rec && V.rec.at && strip){
+      strip.querySelector('.vo-clock').textContent = clock(V.rec.n / RATE);
+      strip.querySelector('.vo-dot').style.setProperty('--lv', V.rec.level.toFixed(2));
+      return;
+    }
     var t = el('voTime'), l = el('voLevel');
     if (!V.rec || !t) return;
     t.textContent = clock(V.rec.n / RATE);
     l.style.width = Math.round(V.rec.level * 100) + '%';
   }
   function drawState(){
+    drawStrip();
     if (!box) return;
+    if (V.fix){ el('voState').innerHTML = '<p>روی کلمهٔ اشتباه بزن و درستش را بنویس. در یادداشت هم عوض می‌شود، و دفعهٔ بعد خودش درست می‌نویسد.</p>'; return; }
     var h = '', loading = V.eng && !V.ready, got = Object.keys(V.got).reduce(function(s, k){ return s + V.got[k]; }, 0);
     var need = loading && !V.have
       ? '<span>دانلود مدل ' + LANGS[V.engLang] + ': ' + mb(got) + ' از ' + mb(sizeAll(V.engLang)) + ' مگابایت</span>' + bar(Math.min(1, got / sizeAll(V.engLang)))
@@ -19059,7 +19368,7 @@ function nbCommitMessage(list){
   function drawText(){
     if (!box) return;
     var t = el('voText'), end = t.scrollTop + t.clientHeight >= t.scrollHeight - 30;
-    var h = V.segs.map(function(seg, s){
+    var h = shown().map(function(seg, s){
       if (!seg.words) return seg.draft && seg.draft.length ? '<p dir="auto" class="vo-soft">' + escapeHtml(wordsText(seg.draft)) + '</p>' : '';
       if (!seg.words.length) return '<p class="vo-soft">حرفی شنیده نشد. اگر زبانش ' + LANGS[seg.lang] + ' نبود، زبان را از بالا عوض کن و «دوباره» را بزن.</p>';
       return '<p dir="auto">' + seg.words.map(function(w, i){
@@ -19067,13 +19376,14 @@ function nbCommitMessage(list){
         return (prev && !w.join && !isBreak(prev) && !isBreak(w) ? ' ' : '') + wordHtml(w, s, i);
       }).join('') + '</p>';
     }).join('');
-    if (V.rec) h += '<p dir="auto">' + escapeHtml(wordsText(V.rec.words)) + ' <span class="vo-soft">' + escapeHtml(wordsText(V.rec.open)) + '</span></p>';
+    if (V.rec && !V.rec.at) h += '<p dir="auto">' + escapeHtml(wordsText(V.rec.words)) + ' <span class="vo-soft">' + escapeHtml(wordsText(V.rec.open)) + '</span></p>';
     t.innerHTML = h;
     t.hidden = !h;
     if (V.rec && end) t.scrollTop = t.scrollHeight;
   }
+  function shown(){ return V.fix ? [V.fix] : V.segs; }
   function selected(){
-    var seg = V.sel && V.segs[V.sel.s];
+    var seg = V.sel && shown()[V.sel.s];
     return seg && seg.words && seg.words[V.sel.j] ? { seg: seg, words: seg.words.slice(V.sel.i, V.sel.j + 1), next: seg.words[V.sel.j + 1] } : null;
   }
   function drawEdit(){
@@ -19092,18 +19402,61 @@ function nbCommitMessage(list){
       + (heard !== text ? '<span class="vo-soft">شنیده بود: ' + escapeHtml(heard) + '</span>' : '') + '</div>';
   }
   function drawWords(){
-    var w = el('voWords');
-    w.hidden = !V.panel;
-    if (!V.panel) return;
+    if (setBox && setBox.isConnected) setBox.querySelector('.vo-words').innerHTML = wordsHtml();
+    if (!box) return;
+    el('voWords').hidden = !V.panel;
+    el('voWords').innerHTML = V.panel ? wordsHtml() : '';
+  }
+  function wordsHtml(){
     var list = loadFixes();
-    w.innerHTML = '<div class="vo-row"><input class="nb-input" id="voNew" dir="auto" autocomplete="off" placeholder="اسم یا اصطلاح تازه، مثلاً دفترچه" aria-label="کلمهٔ تازه"><button type="button" class="btn-soft" data-vo="add">' + icon('plus') + 'افزودن</button></div>'
+    return '<div class="vo-row"><input class="nb-input vo-new" dir="auto" autocomplete="off" placeholder="اسم یا اصطلاح تازه، مثلاً دفترچه" aria-label="کلمهٔ تازه"><button type="button" class="btn-soft" data-vo="add">' + icon('plus') + 'افزودن</button></div>'
       + (list.length ? '<ul>' + list.map(function(f, i){
         return '<li><span>' + (f.from ? '<s>' + escapeHtml(f.heard || f.from) + '</s> ← ' : '') + '<b>' + escapeHtml(f.to) + '</b></span><button type="button" class="ib sm" data-vo="forget" data-i="' + i + '" aria-label="برداشتن">' + icon('x') + '</button></li>';
-      }).join('') + '</ul>' : '<p class="vo-soft">هنوز کلمه‌ای نیست. هر کلمه‌ای که در متن درست کنی اینجا می‌آید.</p>')
+      }).join('') + '</ul>' : '<p class="vo-soft">هنوز کلمه‌ای نیست. هر کلمه‌ای که بعد از نوشتن با صدا درست کنی اینجا می‌آید.</p>')
       + (V.have && !V.phase ? '<button type="button" class="vo-link" data-vo="drop">حذف مدل‌ها از این مرورگر</button>' : '');
   }
+  /** The list's own buttons, wherever it is shown; true when the click was one of them. */
+  function onWords(e){
+    var b = e.target.closest('.vo-words [data-vo]');
+    if (!b) return false;
+    if (b.dataset.vo === 'add') addWord(b.closest('.vo-words').querySelector('.vo-new'));
+    else if (b.dataset.vo === 'forget'){ var list = loadFixes(); list.splice(+b.dataset.i, 1); saveFixes(list); drawWords(); }
+    else if (b.dataset.vo === 'drop'){
+      stopEngine();
+      if (window.caches) caches.delete(VOICE_CACHE).then(function(){ V.have = false; drawWords(); draw(); toast('مدل‌ها از این مرورگر پاک شد', 'trash'); });
+    }
+    return true;
+  }
+  function onWordsKey(e){
+    if (e.key !== 'Enter' || e.isComposing || !e.target.classList.contains('vo-new')) return;
+    e.preventDefault(); addWord(e.target);
+  }
+  /** «ویس و کلمه‌های من» in the settings page. */
+  var setBox = null;
+  function settings(host){
+    setBox = document.createElement('div');
+    setBox.className = 'nb-set-app vo-set';
+    setBox.innerHTML = '<p class="nb-mini-text">جایی از متن بزن و بعد میکروفون را؛ هرچه بگویی همان‌جا نوشته می‌شود.</p>'
+      + '<div class="nb-field"><label>زبان گفتار</label><div class="seg nb-seg">' + Object.keys(LANGS).map(function(l){ return '<button type="button" data-vo-lang="' + l + '" aria-pressed="' + (l === V.lang) + '">' + LANGS[l] + '</button>'; }).join('') + '</div></div>'
+      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان.</p><div class="vo-words"></div>';
+    setBox.addEventListener('click', function(e){
+      var lang = e.target.closest('[data-vo-lang]');
+      if (lang && !V.phase){
+        setLang(lang.dataset.voLang);
+        Array.prototype.forEach.call(setBox.querySelectorAll('[data-vo-lang]'), function(b){ b.setAttribute('aria-pressed', String(b === lang)); });
+      } else onWords(e);
+    });
+    setBox.addEventListener('keydown', onWordsKey);
+    host.innerHTML = '';
+    host.appendChild(setBox);
+    drawWords();
+    look();
+  }
+  function setLang(l){ V.lang = l; storeSet(LANG_KEY, l); look(); draw(); }
   function draw(){
+    drawStrip();
     if (!box) return;
+    box.classList.toggle('vo-fixing', !!V.fix);
     var busy = !!V.phase, last = V.segs[V.segs.length - 1], text = busy ? '' : fullText();
     var rec = el('voRec'), on = V.phase === 'rec';
     rec.innerHTML = icon(on ? 'stop' : 'mic') + (on ? 'پایان' : V.segs.length ? 'ادامهٔ ضبط' : 'ضبط');
@@ -19116,12 +19469,14 @@ function nbCommitMessage(list){
       b.disabled = busy;
     });
     drawState(); drawText(); drawEdit(); drawWords();
+    var words = '<button type="button" class="btn-soft" data-vo="words" aria-expanded="' + V.panel + '">کلمه‌های من</button>';
+    if (V.fix){ el('voFoot').innerHTML = '<button type="button" class="btn-primary" data-vo="close">' + icon('check') + 'تمام</button>' + words; return; }
     var place = canInsert();
     el('voFoot').innerHTML = (text && place ? '<button type="button" class="btn-primary" data-vo="insert">' + icon('check') + place + '</button>' : '')
       + (text ? '<button type="button" class="' + (place ? 'btn-soft' : 'btn-primary') + '" data-vo="quick">ثبت سریع…</button><button type="button" class="btn-soft" data-vo="copy">' + icon('copy') + 'کپی</button>' : '')
       + (!busy && last && last.words && last.lang !== V.lang ? '<button type="button" class="btn-soft" data-vo="other">' + icon('refresh') + 'دوباره به ' + LANGS[V.lang] + '</button>' : '')
       + (!busy && V.segs.length ? '<button type="button" class="btn-soft" data-vo="clear">پاک کردن</button>' : '')
-      + '<button type="button" class="btn-soft" data-vo="words" aria-expanded="' + V.panel + '">کلمه‌های من</button>';
+      + (!busy && !V.segs.length && V.last ? '<button type="button" class="btn-soft" data-vo="last">' + icon('pen') + 'اصلاح آخرین نوشته</button>' : '') + words;
   }
 
   /* --- correcting --- */
@@ -19138,7 +19493,7 @@ function nbCommitMessage(list){
       learn(heard, to);
       // the same mistake elsewhere in this text is fixed as well
       var list = loadFixes().filter(function(f){ return f.from === wordKey(heard); }), n = 0;
-      V.segs.forEach(function(s){
+      shown().forEach(function(s){
         if (!s.words) return;
         var before = s.words.filter(function(w){ return w.auto; }).length;
         s.words = applyFixes(s.words, list);
@@ -19146,14 +19501,25 @@ function nbCommitMessage(list){
       });
       toast('یاد گرفتم: ' + parts(to).core + (n > 0 ? ' — ' + faNum(n) + ' جای دیگر هم درست شد' : ''), 'check');
     }
+    if (V.fix) again(V.fix);
     draw();
   }
-  function addWord(){
-    var v = el('voNew').value.trim();
+  /** The corrected words, in the text as well: only while it still says what was written there. */
+  function again(seg){
+    var at = seg.at, old = at.was.slice(at.from, at.to), v = ta.value, i = v.indexOf(old);
+    if (sameTab(at) && !ta.readOnly && old){
+      var found = i >= 0 && v.indexOf(old, i + 1) < 0;                    // however much was written around it
+      if (found){ at.from = i; at.to = i + old.length; at.was = v; }
+      if (found || (track(at) && at.to > at.from)){ put(at, wordsText(seg.words)); return; }
+    }
+    toast('متن آنجا بعداً عوض شده؛ خود یادداشت دست نخورد', 'x');
+  }
+  function addWord(input){
+    var host = input.closest('.vo-words'), v = input.value.trim();
     if (!parts(v).core) return;
     learn('', v);
     drawWords();
-    el('voNew').focus();
+    host.querySelector('.vo-new').focus();
   }
 
   /* --- where the text goes --- */
@@ -19188,7 +19554,8 @@ function nbCommitMessage(list){
       return;
     }
     var lang = e.target.closest('[data-vo-lang]');
-    if (lang){ V.lang = lang.dataset.voLang; storeSet(LANG_KEY, V.lang); look(); draw(); return; }
+    if (lang){ setLang(lang.dataset.voLang); return; }
+    if (onWords(e)) return;
     var b = e.target.closest('[data-vo]');
     if (!b) return;
     var last = V.segs[V.segs.length - 1], sel;
@@ -19207,13 +19574,7 @@ function nbCommitMessage(list){
         break;
       case 'save': saveWord(); break;
       case 'words': V.panel = !V.panel; draw(); break;
-      case 'add': addWord(); break;
-      case 'forget':
-        var list = loadFixes(); list.splice(+b.dataset.i, 1); saveFixes(list); drawWords(); break;
-      case 'drop':
-        stopEngine();
-        if (window.caches) caches.delete(VOICE_CACHE).then(function(){ V.have = false; draw(); toast('مدل‌ها از این مرورگر پاک شد', 'trash'); });
-        break;
+      case 'last': open(V.last); break;
       case 'clear':
         var was = V.segs;
         clear(); draw();
@@ -19231,9 +19592,10 @@ function nbCommitMessage(list){
 
   window.mizkarVoice = {
     /** Something said is not in a note yet: the page must not reload itself. */
-    pending: function(){ return !!V.phase || V.segs.length > 0; },
-    open: open, close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
-    pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText },
+    pending: function(){ return !!V.phase || V.segs.length > 0 || !!V.inl; },
+    open: function(){ open(); }, dictate: dictate, settings: settings, close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
+    pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText, track: track, put: put },
+    heard: function(m){ onWorker(m); },
     learn: learn, fixes: loadFixes
   };
 })();
