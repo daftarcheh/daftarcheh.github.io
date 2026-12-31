@@ -37,11 +37,24 @@ def main() -> int:
             return 2
         print('ok: src/app.js matches app.js')
         return 0
+    # one version in every file: a page and a code of two releases must be able to tell (see APP_BUILD in src/app.js)
+    import json, re
+    rel = json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))['release']
+    for path, rule, now in (
+        (SRC, r"APP_BUILD = '[^']*'", "APP_BUILD = '%s'" % rel),
+        (SHELL_SRC, r'<script src="app\.js\?v=[^"]*"', '<script src="app.js?v=%s"' % rel),
+        (SHELL_SRC, r'(<meta name="app-version" content=")[^"]*', r'\g<1>%s' % rel),
+    ):
+        old = path.read_text(encoding='utf-8')
+        new, n = re.subn(rule, now, old, count=1)
+        if n != 1:
+            print('no version to stamp in', path, file=sys.stderr)
+            return 1
+        if new != old:
+            path.write_text(new, encoding='utf-8')
     shutil.copy2(SRC, DST)
     print('copied src/app.js → app.js (%d KB)' % (DST.stat().st_size // 1024))
     # the worker's cache name follows version.json, or phones keep serving the old app.js forever
-    import json, re
-    rel = json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))['release']
     sw = ROOT / 'sw.js'
     text = sw.read_text(encoding='utf-8')
     fixed = re.sub(r"var CACHE = 'mizkar-[^']*'", "var CACHE = 'mizkar-%s'" % rel, text, count=1)

@@ -11,7 +11,7 @@ const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 // vendor stays out (mermaid/katex are heavy and optional); the app itself runs inline
 html = html.replace(/<script id="mermaidLib"[^>]*><\/script>/, '');
 html = html.replace(/<script id="katexLib"[^>]*><\/script>/, '');
-html = html.replace('<script src="app.js" defer></script>', '<script>window.__APP__()</script>');
+html = html.replace(/<script src="app\.js\?v=[\d.]+" defer><\/script>/, '<script>window.__APP__()</script>');
 
 let pass = 0, fail = 0;
 function ok(name, cond, extra){
@@ -2165,6 +2165,16 @@ win.addEventListener('error', (e) => { bootError = e.message; });
       set.querySelector('[data-vo="forget"]').click();
       ok('ویس: و کلمه را برمی‌دارد', vo.fixes().length === 0);
     }
+    { // «امروز» after the editor was left open on it
+      W.document.activeElement.blur(); W.mizkarNotebook.ui.open('n/d1.md'); await sleep(100);
+      const act = (n) => { const b = doc.createElement('button'); b.dataset.action = n; doc.body.appendChild(b); b.click(); b.remove(); };
+      act('home'); await sleep(50); act('view-editor'); act('home'); await sleep(50);
+      ok('«امروز» همیشه خواندنی باز می‌شود، نه ویرایشگر خالی', doc.getElementById('work').dataset.view === 'preview' && !ta2.value, doc.getElementById('work').dataset.view);
+      act('view-editor'); st.eng = W.Promise.resolve({ postMessage(){}, terminate(){} }); st.engLang = 'fa'; act('voice'); await sleep(30);
+      ok('دیکته: صفحهٔ خالی در ویرایشگر، بی هشدار و بی پنجره همان‌جا شروع می‌شود', !vo.shown() && !!st.rec && !!st.rec.at && st.rec.at.from === 0, [vo.shown(), st.phase]);
+      const x = doc.querySelector('#voBar [data-vb="cancel"]'); if (x) x.click(); }
+    const swv = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), rel = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')).release;
+    ok('صفحه، کد و ورکر همه از یک نسخه‌اند', fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes(`app.js?v=${rel}"`) && app.includes(`APP_BUILD = '${rel}'`) && swv.includes(`'mizkar-${rel}'`), rel);
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
     ok('ویس: موتور در حافظهٔ نسخه‌ای sw نمی‌رود', /vendor\\\/voice/.test(sw) && !/ASSETS = [^\n]*voice/.test(sw));
     W.close();

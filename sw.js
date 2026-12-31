@@ -1,27 +1,33 @@
 /*
  * Mizkar — offline support.
- * The page opens straight from the cache (fast, also offline) while the network copy is fetched in the
- * background; when it differs, open tabs are told so they can offer a reload. Icons and the manifest are cache-first.
+ * The page and its code open straight from this release's own cache (fast, also offline), so they always belong together.
+ * A new release is a new worker: it fetches everything first, takes over, and tells the open pages to reload.
  * The one POST it answers is Android's «share» sheet: the text is parked in IndexedDB for the page to pick up.
  */
-var CACHE = 'mizkar-2.82';   /* tools/build.py keeps this in step with version.json */
-var ASSETS = ['./', 'index.html', 'app.js', 'vendor/mermaid.min.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+var CACHE = 'mizkar-2.83';   /* tools/build.py keeps this in step with version.json */
+var APP = 'app.js?v=' + CACHE.slice(7);
+var ASSETS = ['./', 'index.html', APP, 'vendor/mermaid.min.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 var SHARE_DB = 'mizkar', SHARE_STORE = 'meta', SHARE_KEY = 'inbox-share';
 
 self.addEventListener('install', function(event){
   // cache:'reload' — past the browser's HTTP cache (Pages serves max-age=600), so a new release never stores an old file
   event.waitUntil(caches.open(CACHE).then(function(cache){
-    return cache.addAll(ASSETS.map(function(u){ return new Request(u, { cache: 'reload' }); }));
+    return cache.addAll(ASSETS.map(function(u){ return new Request(u, { cache: 'reload' }); })).then(function(){
+      // right after a release the server may still hand out an old file: then this install fails, and is tried again later
+      return Promise.all(['index.html', APP].map(function(u){ return cache.match(u).then(function(r){ return r.text(); }); }));
+    }).then(function(t){
+      if (t[0].indexOf(APP) < 0 || t[1].indexOf("APP_BUILD = '" + CACHE.slice(7) + "'") < 0) return caches.delete(CACHE).then(function(){ throw new Error('mixed release'); });
+    });
   }).then(function(){ return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function(event){
   event.waitUntil(caches.keys().then(function(keys){
     // drop older mizkar / leftover beta caches on this origin
-    return Promise.all(keys.filter(function(k){
-      return k !== CACHE && (/^mizkar-/.test(k) || /^mzbeta2?-/.test(k));
-    }).map(function(k){ return caches.delete(k); }));
-  }).then(function(){ return self.clients.claim(); }));
+    var old = keys.filter(function(k){ return k !== CACHE && (/^mizkar-/.test(k) || /^mzbeta2?-/.test(k)); });
+    return Promise.all(old.map(function(k){ return caches.delete(k); })).then(function(){ return self.clients.claim(); })
+      .then(function(){ if (old.length) return notifyFsUpdate(); });
+  }));
 });
 
 /* --- «share» from the phone: park the text, then land on the app --- */
@@ -68,21 +74,6 @@ self.addEventListener('fetch', function(event){
     event.respondWith(navigationPage());
     return;
   }
-  /* app.js answers from the cache at once but revalidates in the background (ETag makes that a few bytes),
-     so a new release reaches the device on the next open even when this worker itself did not change */
-  if (/\/app\.js$/.test(new URL(request.url).pathname)){
-    event.respondWith(caches.open(CACHE).then(function(cache){
-      return cache.match(request).then(function(hit){
-        var net = fetch(request, { cache: 'no-cache' }).then(function(res){
-          if (res && res.ok) cache.put(request, res.clone());
-          return res;
-        }).catch(function(){ return null; });
-        if (hit){ net.then(function(res){ if (res) notifyFsUpdate(); }); return hit; }
-        return net.then(function(res){ return res || Response.error(); });
-      });
-    }));
-    return;
-  }
   event.respondWith(caches.match(request).then(function(hit){
     return hit || fetch(request).then(function(response){
       if (response && response.ok){
@@ -94,30 +85,16 @@ self.addEventListener('fetch', function(event){
   }));
 });
 
-/** Tell open tabs a newer shell arrived (the page listens for `fs-update`). */
+/** This release is here, whole: open pages are told (they reload at a quiet moment). */
 function notifyFsUpdate(){
   return self.clients.matchAll({ type: 'window' }).then(function(list){
-    list.forEach(function(c){ try { c.postMessage({ type: 'fs-update' }); } catch(e){} });
+    list.forEach(function(c){ try { c.postMessage({ type: 'fs-update', installed: true }); } catch(e){} });
   });
 }
 
-/** The newest index.html, or the saved one when the network is slow/offline. */
+/** The page of this release; from the network only when the browser has thrown the cache away. */
 function navigationPage(){
   return caches.open(CACHE).then(function(cache){
-    return cache.match('index.html').then(function(cached){
-      var net = fetch('index.html', { cache: 'no-cache' })
-        .then(function(fresh){ return fresh && fresh.ok ? fresh : null; })
-        .catch(function(){ return null; });
-      var inTime = Promise.race([net, new Promise(function(r){ setTimeout(function(){ r(null); }, 3000); })]);
-      return inTime.then(function(fresh){
-        if (!fresh) return cached || net.then(function(late){ return late || Response.error(); });
-        if (!cached){ cache.put('index.html', fresh.clone()); return fresh; }
-        return Promise.all([cached.clone().text(), fresh.clone().text()]).then(function(pair){
-          cache.put('index.html', fresh.clone());
-          if (pair[0] !== pair[1]) notifyFsUpdate();
-          return fresh;
-        }).catch(function(){ cache.put('index.html', fresh.clone()); return fresh; });
-      });
-    });
+    return cache.match('index.html').then(function(cached){ return cached || fetch('index.html', { cache: 'no-cache' }); });
   });
 }

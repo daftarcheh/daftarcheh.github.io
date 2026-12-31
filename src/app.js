@@ -854,7 +854,7 @@ var APP_CSS = [
   '  body.nb-nav-on #voFab{display:grid;place-items:center;position:fixed;z-index:214;left:14px;bottom:calc(var(--nb-nav-h,56px) + 16px + env(safe-area-inset-bottom,0px));width:52px;height:52px;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));background:var(--surface);color:var(--accent);box-shadow:0 6px 18px rgba(5,8,15,.22);cursor:pointer;}',
   '  body.nb-nav-on #voFab .i{width:23px;height:23px;}',
   '  body.nb-nav-on #voFab:active{background:color-mix(in srgb,var(--accent) 14%,var(--surface));}',
-  '  body.nb-nav-on:is(.nb-open,.readmode,.ip-tint) #voFab,body:has(textarea#input:focus) #voFab,body:has(:is(.modal,#deck,#palette,#nbMenu):not([hidden])) #voFab{display:none;}',
+  '  body.nb-nav-on:is(.nb-open,.readmode,.ip-tint) #voFab,body:has(#work:not([data-view="preview"])) #voFab,body:has(textarea#input:focus) #voFab,body:has(:is(.modal,#deck,#palette,#nbMenu):not([hidden])) #voFab{display:none;}',
   '  body.nb-nav-on:not(.readmode) #work[data-view="preview"] .preview{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));}',
   '}',
   '#voBar{position:fixed;z-index:216;left:50%;transform:translateX(-50%);bottom:56px;display:flex;align-items:center;gap:10px;max-width:min(680px,calc(100vw - 20px));padding:8px 14px;border-radius:16px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:.84rem;box-shadow:0 14px 34px -10px rgba(5,8,15,.4);}',
@@ -4390,6 +4390,7 @@ if (typeof document !== 'undefined'){
     } catch(e){}
     window.__mzbHistory = Promise.resolve(null);
   })();
+  var APP_BUILD = '2.83';                 // of this file, stamped by tools/build.py; APP_VERSION is of the page it runs in
   var APP_VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '', upd = { state: 'idle', remote: '', changes: [], checkedAt: 0, error: '' };
   var ta = $('input'), out = $('preview'), zoomWrap = $('zoomWrap'), work = $('work'), divider = $('divider');
   var optArticle = $('optArticle');
@@ -8090,7 +8091,11 @@ if (typeof document !== 'undefined'){
       var newer = !!APP_VERSION && updIsNewer(v, APP_VERSION);
       upd.state = !newer ? 'latest' : was === 'ready' ? 'ready' : 'available';
       drawUpd();
-      if (newer && !manual) updAuto();
+      if (newer && !manual){
+        // the worker is fetching the new release already and tells when it is whole; only if it does not, it is fetched here
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) setTimeout(function(){ if (!upd.installed) updAuto(); }, 60000);
+        else updAuto();
+      }
     }).catch(function(){
       upd.state = was === 'ready' ? 'ready' : 'error';
       upd.error = 'به سرور برنامه دسترسی نشد؛ بعداً دوباره امتحان کن.';
@@ -8114,12 +8119,12 @@ if (typeof document !== 'undefined'){
     var tried = (storeGet('fs2-upd-tried') || '').split('|');
     if (tried[0] === target && Date.now() - (+tried[1] || 0) < 10 * 60000) return;
     updQueued = true;
-    if (Date.now() - updOpenedAt < 15000 && !updBusy()){ applyUpdate(); return; }
+    if (Date.now() - updOpenedAt < 15000 && !updBusy()){ takeUpdate(); return; }
     var later = function(){
       // backgrounded with a dialog open (ثبت سریع, a new note…): its text is not saved yet — wait for a cleaner moment
       if (!document.hidden || document.querySelector('.modal:not([hidden])') || window.mizkarVoice.pending()) return;
       document.removeEventListener('visibilitychange', later);
-      applyUpdate();
+      takeUpdate();
     };
     document.addEventListener('visibilitychange', later);
   }
@@ -8131,6 +8136,15 @@ if (typeof document !== 'undefined'){
       setTimeout(function(){ toast('برنامه به‌روز شد — نسخهٔ ' + (typeof updLabel === 'function' ? updLabel(APP_VERSION) : APP_VERSION), 'check'); }, 900);
     }
   })();
+  /** The worker has the new release ready: a plain reload is enough, nothing is fetched again. */
+  function takeUpdate(){
+    if (!upd.installed){ applyUpdate(); return; }
+    storeSet('fs2-upd-from', APP_VERSION || '?');
+    storeSet('fs2-upd-tried', (upd.remote || 'fs-update') + '|' + Date.now());
+    try { if (window.nbFlush) window.nbFlush(); } catch(e){}
+    saveState();
+    setTimeout(function(){ location.reload(); }, 300);
+  }
   /** Drop offline caches + worker, then hard-reload so index.html and app.js both refresh (tabs/texts stay in storage). */
   function applyUpdate(){
     storeSet('fs2-upd-from', APP_VERSION || '?');
@@ -8168,6 +8182,13 @@ if (typeof document !== 'undefined'){
     });
   }
   drawUpd();
+  // the page is of one release and this code of another (an older worker mixed them on a slow line): buttons and icons are
+  // missing, so everything is fetched anew, before anything is begun
+  if (APP_VERSION && APP_BUILD !== APP_VERSION && /^https?:$/.test(location.protocol)
+    && Date.now() - (+storeGet('fs2-upd-mixed') || 0) > 2 * 60000){
+    storeSet('fs2-upd-mixed', String(Date.now()));
+    setTimeout(applyUpdate, 0);
+  }
   if (/^https?:$/.test(location.protocol)){
     setTimeout(function(){ checkUpdate(false); }, 4000);
     setInterval(function(){ if (!document.hidden) checkUpdate(false); }, 30 * 60000);
@@ -8188,6 +8209,7 @@ if (typeof document !== 'undefined'){
       navigator.serviceWorker.addEventListener('message', function(e){
         if (e.data && e.data.type === 'fs-update'){
           upd.state = 'ready';
+          upd.installed = !!e.data.installed;
           drawUpd();
           updAuto();                                    // the new copy is here: it takes over by itself
         }
@@ -16254,6 +16276,7 @@ function nbCommitMessage(list){
     var empty = tabs.filter(function(t){ return !t.nb && !String(t.text || '').trim(); })[0];
     if (empty){ if (empty.id !== activeTab) switchTab(empty.id); else render(); }
     else openTab('');
+    if (state.view === 'editor'){ setView('preview'); saveState(); render(); }      // «امروز» is read; left in the editor it was a blank page for good
     if (nbSize() !== 'desk' && NB.open) nbSidebar(false);           // the page is behind the panel there
     NB.cameFrom = 'home';
     nbShellSync();
@@ -17671,6 +17694,7 @@ function nbCommitMessage(list){
     if (t && t.nb !== ip.note && state.view === 'editor' && document.activeElement !== ta) setView('preview');   // another note opens to read
     ip.note = t ? t.nb : '';
     if (!t && ip.wasNb && ip.tempView && ip.tempView !== state.view) setView(ip.tempView);
+    if (!t && state.view === 'editor' && nbSize() === 'phone' && !ta.value.trim() && document.activeElement !== ta) setView('preview');
     ip.wasNb = !!t;
     ipTint();
   }
@@ -19234,9 +19258,10 @@ function nbCommitMessage(list){
     if (V.rec && V.rec.at){ if (V.phase === 'mic') cancel(); else stopRec(); return; }
     if (V.inl){ toast(V.phase === 'work' ? 'هنوز دارم قبلی را می‌نویسم' : 'اول تکلیف ویس قبلی را در نوار پایین روشن کن', 'clock'); return; }
     var t = currentTab();
-    if (V.phase || !t || (!t.nb && !ta.value.trim() && document.activeElement !== ta)){ open(); return; }      // home, or a file is being written
+    var blank = !ta.value.trim();
+    if (V.phase || !t || (!t.nb && blank && state.view === 'preview')){ open(); return; }      // home, or a file is being written
     if (ta.readOnly){ toast('این یادداشت الان ویرایش نمی‌شود', 'lock'); return; }
-    var p = caretPlace();
+    var p = blank ? { pos: 0 } : caretPlace();                             // an empty page has one place only
     if (p){ begin(p); return; }
     toast('اول جایی از متن بزن تا همان‌جا بنویسم', 'pen', { label: 'آخر متن بنویس', icon: 'mic', run: function(){
       var now = currentTab();
@@ -19819,7 +19844,7 @@ function nbCommitMessage(list){
     currentTab().text = ta.value;
     // a note tab shows the text kept with the tab list until the notebook is up (maybe an older copy): not for typing
     if (currentTab().nb) ta.readOnly = true;
-    setView(VIEWS[s.view] && !(ta.value.length > RENDER_LIMIT && s.view !== 'preview') ? s.view : 'preview');
+    setView(VIEWS[s.view] && !(ta.value.length > RENDER_LIMIT && s.view !== 'preview') && !(s.view === 'editor' && innerWidth <= 760 && !ta.value.trim()) ? s.view : 'preview');
     setSplit(typeof s.split === 'number' ? s.split : 50);
     setSize(SIZES[s.size] ? s.size : 'm');
     setWidth(WIDTHS[s.width] ? s.width : 'wide');
