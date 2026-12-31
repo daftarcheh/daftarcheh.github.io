@@ -6281,6 +6281,7 @@ if (typeof document !== 'undefined'){
     state.jsonQuery = '';
     activeTab = id;
     ta.value = t.text;
+    if (window.mizkarVoice) window.mizkarVoice.switched();
     undoStack = t.undo || [];
     redoStack = t.redo || [];
     body.classList.remove('drawer-open');
@@ -19063,15 +19064,15 @@ function nbCommitMessage(list){
   /* at: { tab, from, to } is the part of the text that is ours, `was` the whole text as we left it: whatever changes in it
      since (typing, a sync) moves our part along. An edit inside our part makes it the user's: from there on (`since`,
      seconds) only what is said later is written, after it. */
-  var spot = { kind: '', tab: '' }, liveTimer = 0, waitTimer = 0, strip = null, asked = false;
-  function answered(){ if (asked){ asked = false; toastEl.classList.remove('show'); } }      // «اول جایی از متن بزن» goes once a place is chosen
+  var spot = { kind: '', tab: '' }, liveTimer = 0, waitTimer = 0, strip = null, asked = '';
+  function answered(){ if (asked && toastEl.innerHTML === asked) toastEl.classList.remove('show'); asked = ''; }      // «اول جایی از متن بزن» goes once a place is chosen
   function sawCaret(){ var t = currentTab(); spot = { kind: 'ta', tab: t ? t.id : '' }; answered(); }
   ['focus', 'click', 'keyup'].forEach(function(n){ ta.addEventListener(n, sawCaret); });
   zoomWrap.addEventListener('click', function(e){
     var t = currentTab(), s = window.ipSpot(e);
     if (t && s){ spot = { kind: 'page', tab: t.id, at: s }; answered(); }
   }, true);
-  function sameTab(at){ var t = currentTab(); return !!t && t.id === at.tab; }
+  function sameTab(at){ var t = currentTab(); return !!t && t.id === at.tab && (t.nb || '') === at.nb; }
   /** Where the user put the caret in the page in front: in the source, or by pressing on a word of the page being read. */
   function caretPlace(){
     var t = currentTab(), typing = state.view !== 'preview' || document.body.classList.contains('drawer-open');
@@ -19091,14 +19092,14 @@ function nbCommitMessage(list){
       var now = currentTab();
       if (now === t && !ta.readOnly && !V.phase) begin({ pos: ta.value.replace(/\s+$/, '').length, end: true });
     } }, 9000);
-    asked = true;
+    asked = toastEl.innerHTML;
   }
   function begin(p){
     answered();
     var phone = window.innerWidth <= 760;
     if (!p.seen) window.ipOpenAt(p.pos, p.top, !phone);                   // on a phone no keyboard: it would cover what is being written
     look();
-    startRec({ tab: currentTab().id, from: p.pos, to: p.pos, was: ta.value, since: 0, heard: 0, end: !!p.end, follow: true });
+    startRec({ tab: currentTab().id, nb: currentTab().nb || '', from: p.pos, to: p.pos, was: ta.value, since: 0, heard: 0, end: !!p.end, follow: true });
   }
   /** Finds our part again after changes that are not ours; false: it was edited, and is the user's from now on. */
   function track(at){
@@ -19159,7 +19160,7 @@ function nbCommitMessage(list){
     clearTimeout(waitTimer);
     if (V.inl !== seg) return;
     var at = seg.at;
-    if (!tabs.some(function(t){ return t.id === at.tab; }) || tries > 20){ toWindow(seg); return; }
+    if (!tabs.some(function(t){ return t.id === at.tab && (t.nb || '') === at.nb; }) || tries > 20){ toWindow(seg); return; }
     if (!sameTab(at) || ta.readOnly){
       if (!tries && !sameTab(at)) toast('متن ویس آماده است؛ به همان صفحه که برگردی نوشته می‌شود', 'mic', { label: 'برگشتن', icon: 'undo', run: function(){ if (V.inl === seg) switchTab(at.tab); } }, 9000);
       waitTimer = setTimeout(function(){ place(seg, sameTab(at) ? (tries || 0) + 1 : tries || 0.5); }, 500);
@@ -19593,7 +19594,10 @@ function nbCommitMessage(list){
   window.mizkarVoice = {
     /** Something said is not in a note yet: the page must not reload itself. */
     pending: function(){ return !!V.phase || V.segs.length > 0 || !!V.inl; },
-    open: function(){ open(); }, dictate: dictate, settings: settings, close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
+    open: function(){ open(); }, dictate: dictate, settings: settings,
+    /** Another tab came in front: the caret of the last one says nothing about it. */
+    switched: function(){ spot = { kind: '', tab: '' }; },
+    close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
     pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText, track: track, put: put },
     heard: function(m){ onWorker(m); },
     learn: learn, fixes: loadFixes
