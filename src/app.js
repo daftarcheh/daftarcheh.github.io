@@ -18620,59 +18620,142 @@ function nbCommitMessage(list){
     return words.slice(0, i).concat(text ? [made] : [], words.slice(j + 1));
   }
   /* The English letters as they are said in Persian, and as the model may spell them («پی بی اس», «پی‌بی‌ایس», «P B S»). */
-  var LETTERS = { a: 'ای|آ|ا', b: 'بی', c: 'سی', d: 'دی', e: 'ایی|ای|ئی', f: 'اف|ایف', g: 'جی', h: 'اچ|ایچ|هاش', i: 'آی|ای', j: 'جی', k: 'کی|کا', l: 'ال|ایل', m: 'ام|ایم',
+  var LETTERS = { a: 'ای|آ|ا', b: 'بی', c: 'سی', d: 'دی', e: 'ایی|ای|ئی', f: 'اف|ایف', g: 'جی', h: 'اچ|ایچ|هاش', i: 'آی|آیی|ای', j: 'جی', k: 'کی|کا', l: 'ال|ایل', m: 'ام|ایم',
     n: 'ان|این', o: 'او|اُ', p: 'پی', q: 'کیو', r: 'آر|ار', s: 'اس|ایس|یس', t: 'تی', u: 'یو', v: 'وی', w: 'دبلیو|دابلیو|دبلیوو', x: 'ایکس|اکس', y: 'وای', z: 'زد|زی' };
-  /** What saying a short English word letter by letter sounds like, without spaces; null for anything else. */
-  function spelled(text, least){
-    if (!/^[A-Za-z]+$/.test(text) || text.length < least || text.length > 6) return null;
-    return new RegExp('^' + text.toLowerCase().split('').map(function(c){ return '(?:' + LETTERS[c] + '|' + c + ')'; }).join('') + '$');
+  var ONE_NAME = Object.keys(LETTERS).map(function(c){ return LETTERS[c] + '|' + c; }).join('|'), ALL_NAMES = new RegExp('^(?:' + ONE_NAME + ')+$');
+  /* Written in English without being asked: what is said letter by letter. (Told to the model beforehand it did not help, and
+     ordinary Persian got worse; so only the text is looked at.) Those that are usually written in Persian («سی‌دی»، «بی‌بی‌سی») are not here. */
+  var ABBR = ('API APK AWS CDN CLI CMS CPU CRM CSS CSV DDoS DHCP DNS ERP FTP GPT GPU HTML HTTP HTTPS IDE ISP KPI KVM LLM LTE MRI MVP NFS NFT OCR OTP PBS PDF PHP RDP SDK SEO SLA '
+    + 'SMTP SQL SSD SSH SSL TCP TLS TTL UDP URL USB UUID VNC VPN VPS XML IP VM UI UX CI MR PR QA AI IT HR').split(' ');
+  /** What saying a short English word letter by letter sounds like, without spaces; null for anything else. Of two letters
+      only the plain names count, and «او کی» never: they are too close to everyday words. */
+  function spelled(text, any){
+    if (!/^[A-Za-z]{2,6}$/.test(text) || (!any && /^ok$/i.test(text))) return null;
+    return new RegExp('^' + text.toLowerCase().split('').map(function(c){
+      return '(?:' + (text.length > 2 || any ? LETTERS[c] : LETTERS[c].split('|')[0]) + '|' + c + ')';
+    }).join('') + '$');
+  }
+  /** One letter of it heard as something that is no letter at all: «پی بی از» for PBS. */
+  function almost(text){
+    if (!/^[A-Za-z]{3,6}$/.test(text)) return null;
+    var names = text.toLowerCase().split('').map(function(c){ return '(?:' + LETTERS[c] + ')'; });
+    return new RegExp('^(?:' + names.map(function(n, k){
+      var like = /ی\)?$/.test(n.split('|')[0]) ? '[هفچشگرلمن]ی' : '(?:از|است|ایز|اش|عس)';
+      return names.slice(0, k).join('') + like + names.slice(k + 1).join('');
+    }).join('|') + ')$');
   }
   /* What Persian adds to the end of a word: «پی‌بی‌اس‌ها», «پی بی اس هاشون»; the short ones only after a half space. */
-  var ENDING = /^([\s\S]*[^\s\u200c])(?:([\u200c ]*)(ها(?:ی|یی|یم|یت|یش|م|ت|ش|مون|تون|شون|یمان|یتان|یشان)?)|(\u200c)(ای|ی|ام|ات|اش|م|ت|ش|مون|تون|شون|مان|تان|شان|رو|را))$/;
+  var MANY = /^([\s\S]*[^\s\u200c])([\u200c ]*)(ها(?:ی|یی|یم|یت|یش|م|ت|ش|مون|تون|شون|یمان|یتان|یشان)?)$/;
+  var SHORT = /^([\s\S]*[^\s\u200c])(\u200c?)(ای|ی|ام|ات|اش|م|ت|ش|مون|تون|شون|مان|تان|شان|رو|را)$/;
   function squeeze(key){ return key.replace(/ /g, ''); }
+  // the letters that are heard for each other, and the vowels that come and go
+  var ALIKE = ['زسصثذضظ', 'بپ', 'تطد', 'کگقغ', 'جچژش', 'فو', 'من', 'اعه', 'لر'], VOWEL = /[اویه]/;
+  /** One such letter apart, inside a long word: «کوبرنتیس», «کوبرنتیز»; «انتقال» and «انتقام» are two words. */
+  function near(a, b){
+    if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+    var p = 0, s = 0, most = Math.min(a.length, b.length);
+    while (p < most && a[p] === b[p]) p++;
+    while (s < most - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    if (Math.max(a.length, b.length) - p - s !== 1) return false;
+    if (a.length !== b.length) return s > 0 && VOWEL.test(a.length > b.length ? a[p] : b[p]);
+    return (s > 0 || !(/[مدتشن]/.test(a[p]) && /[مدتشن]/.test(b[p]))) && ALIKE.some(function(g){ return g.indexOf(a[p]) >= 0 && g.indexOf(b[p]) >= 0; });
+  }
+  /** The corrections made ready to be looked up; the same list is asked for many times while speaking. */
+  var ready = { key: '', book: null };
+  function book(fixes){
+    var id = JSON.stringify(fixes);
+    if (ready.key === id) return ready.book;
+    var b = { map: {}, loose: {}, letters: [], almost: [], long: [], most: 0 };
+    fixes.forEach(function(f){
+      var by = spelled(f.to), from = f.from || '';
+      if (by){
+        b.letters.push({ by: by, to: f.to, common: f.common });
+        b.most = Math.max(b.most, f.to.length);
+        if (!f.common && almost(f.to)) b.almost.push({ by: almost(f.to), to: f.to });
+      }
+      var sound = from || wordKey(f.to);
+      if (!f.common && sound.length >= 7 && !/[ a-z]/.test(sound) && !ALL_NAMES.test(sound)) b.long.push({ from: sound, to: f.to });
+      if (!from || b.map['k' + from]) return;
+      b.map['k' + from] = f.to;
+      var n = from.split(' ').length;
+      // the spaces are the model's guess: «پی بی اس» is also «پی‌بی‌اس». One Persian word is not looked for in pieces («مادر», «ما در»)
+      if (n > 1 || /[A-Za-z]/.test(f.to)){ b.loose['k' + squeeze(from)] = f.to; if (from.length > 3) n = Math.max(n, 4); }
+      b.most = Math.max(b.most, n);
+    });
+    if (b.long.length) b.most = Math.max(b.most, 1);
+    if (b.most) b.most++;                                                  // «ها» can be a word of its own
+    ready = { key: id, book: b };
+    return b;
+  }
+  function first(list, one){ for (var i = 0; i < list.length; i++) if (list[i].by.test(one)) return list[i].to; }
+  /** What stands in the book for this word as it is heard, or undefined. */
+  function lookUp(b, key){
+    var one = squeeze(key), to = b.map['k' + key];
+    if (to === undefined) to = b.loose['k' + one];
+    if (to !== undefined || !one || (key === one && /^[a-z]+$/.test(one))) return to;
+    if (ALL_NAMES.test(one)) return first(b.letters, one);
+    to = first(b.almost, one);
+    if (to === undefined && key === one && one.length >= 6) b.long.some(function(w){ if (w.from !== one && near(w.from, one)) to = w.to; return to !== undefined; });
+    return to;
+  }
+  function known(b, raw){
+    var key = wordKey(raw), to = lookUp(b, key);
+    if (to !== undefined) return to;
+    function letters(k){ k = squeeze(k); return ALL_NAMES.test(k) && first(b.letters, k) !== undefined; }
+    if (/^آ/.test(key) && letters(key.slice(1))) return lookUp(b, key.slice(1));       // the «آ…» of thinking, stuck to the word
+    var many = MANY.exec(parts(raw).core), m = many || SHORT.exec(parts(raw).core), stem = m && wordKey(m[1]);
+    if (!m) return undefined;
+    if (!m[2] && !((many || /^ا?ی$/.test(m[3])) && (letters(stem) || (/^آ/.test(stem) && letters(stem.slice(1)))))) return undefined;      // «تنها» is not «تن» + «ها»
+    if (/^آ/.test(stem) && !letters(stem) && letters(stem.slice(1))) stem = stem.slice(1);
+    to = lookUp(b, stem);
+    return to === undefined ? to : /^(رو|را)$/.test(m[3]) ? to + ' ' + m[3] : to + '\u200c' + m[3];
+  }
+  /** The word beside is one more letter, not a word that sounds like one. */
+  function letterName(w, side){
+    if (!w || isBreak(w)) return false;
+    var p = parts(w.text), core = wordKey(p.core);
+    return !p[side] && !!core && ALL_NAMES.test(core) && !/^(این|او|ای|ام|ال|کی|کا|آ|ا|ان|[a-z]{2,})$/.test(core);
+  }
   /** The remembered corrections on what was heard; the longest one wins («پارکس اورک» before «پارکس»). */
   function applyFixes(words, fixes){
-    var map = {}, loose = {}, letters = [], most = 0;
-    fixes.forEach(function(f){
-      var by = spelled(f.to, 3);                                           // two letters are too often plain words («او کی»)
-      if (by){ letters.push({ by: by, to: f.to }); most = Math.max(most, f.to.length); }
-      if (!f.from || map['k' + f.from]) return;
-      map['k' + f.from] = f.to;
-      var n = f.from.split(' ').length;
-      // the spaces are the model's guess: «پی بی اس» is also «پی‌بی‌اس». One Persian word is not looked for in pieces («مادر», «ما در»)
-      if (n > 1 || /[A-Za-z]/.test(f.to)){ loose['k' + squeeze(f.from)] = f.to; if (f.from.length > 3) n = Math.max(n, 4); }
-      most = Math.max(most, n);
-    });
-    most += most ? 1 : 0;                                                  // «ها» can be a word of its own
-    function look(key){
-      var one = squeeze(key), to = map['k' + key];
-      if (to === undefined) to = loose['k' + one];
-      if (to === undefined && (key !== one || !/^[a-z]+$/.test(one))) letters.some(function(l){ if (l.by.test(one)) to = l.to; return to !== undefined; });
-      return to;
-    }
-    function byLetters(key){ return letters.some(function(l){ return l.by.test(squeeze(key)); }); }
-    function known(raw){
-      var key = wordKey(raw), to = look(key);
-      if (to !== undefined) return to;
-      if (/^آ/.test(key) && byLetters(key.slice(1))) return look(key.slice(1));      // the «آ…» of thinking, stuck to the word
-      var m = ENDING.exec(parts(raw).core), stem = m && wordKey(m[1]);
-      if (!m || (m[3] && !m[2] && !byLetters(stem))) return undefined;     // «تنها» is not «تن» + «ها»
-      if (/^آ/.test(stem) && byLetters(stem.slice(1))) stem = stem.slice(1);
-      to = look(stem);
-      return to === undefined ? to : /^(رو|را)$/.test(m[4] ? m[5] : '') ? to + ' ' + m[5] : to + '\u200c' + (m[3] || m[5]);
-    }
+    var b = book(fixes);
     for (var i = 0; i < words.length; i++){
-      for (var n = Math.min(most, words.length - i); n > 0; n--){
+      for (var n = Math.min(b.most, words.length - i); n > 0; n--){
         var run = words.slice(i, i + n);
         if (run.some(function(w, k){ var p = parts(w.text); return isBreak(w) || !p.core || (k && p.pre) || (k < n - 1 && p.post); })) continue;   // not across a stop
-        var to = known(run.map(function(w){ return w.text; }).join(' '));
-        if (to === undefined) continue;
+        var to = known(b, run.map(function(w){ return w.text; }).join(' '));
+        if (to === undefined || (ABBR.indexOf(to.split(/[\u200c ]/)[0]) >= 0 && (letterName(words[i - 1], 'post') || letterName(words[i + n], 'pre')))) continue;      // «ام آر» of «ام آر آی»
         var a = parts(run[0].text), z = parts(run[n - 1].text), text = a.pre + to + z.post;
         if (text !== wordsText(run)) words = mergeWords(words, i, i + n - 1, text, true);
         break;
       }
     }
     return words;
+  }
+  /* The sounds of thinking, and the small words said twice while thinking. «خیلی خیلی» and «به به» are meant. */
+  var HUM = /^(او+م+|[اآ]م{2,}|[اآ]{2,}|ه+م{2,}|e+r+m*|u+[hm]+|h+m+)$/i, TWICE = /^(من|که|و|از|این|اون|یه|ولی|اگه|چون|برای|the|i|we|to|and|of|it)$/i;
+  function tidy(words){
+    var out = [];
+    words.forEach(function(w, i){
+      var p = parts(w.text), last = out[out.length - 1], next = words[i + 1];
+      if (!w.heard && !isBreak(w)){
+        if (HUM.test(p.core)){
+          if (/[.؟?!]/.test(p.post) && last && !isBreak(last) && !parts(last.text).post) out[out.length - 1] = Object.assign({}, last, { text: last.text + p.post });
+          return;
+        }
+        if (next && !next.heard && TWICE.test(p.core) && !/[.؟?!:»)]/.test(p.post) && wordKey(next.text) === wordKey(w.text) && !parts(next.text).pre) return;
+      }
+      out.push(w);
+    });
+    return out;
+  }
+  function option(name){ return storeGet('mz2-voice-' + name) !== '0'; }
+  /** Heard → written: the user's words first, then the common English abbreviations, then the hums go. */
+  function polish(words, lang){
+    var fixes = loadFixes();
+    if (lang === 'fa' && option('abbr')) fixes = fixes.concat(ABBR.map(function(a){ return { to: a, common: true }; }));
+    words = applyFixes(words, fixes);
+    return option('tidy') ? tidy(words) : words;
   }
   function biasText(fixes){
     var seen = {};
@@ -18692,8 +18775,8 @@ function nbCommitMessage(list){
   function saveFixes(list){ storeSet(FIX_KEY, JSON.stringify(list.slice(0, FIX_MAX))); }
   /** «heard» is written «to» from now on; without «heard» it is just a word to expect. The same as heard: the rule goes. */
   function learn(heard, to){
-    var a = ENDING.exec(parts(heard).core), b = ENDING.exec(parts(to).core);
-    if (a && b && a[3] && a[3] === b[3]){ heard = a[1]; to = b[1]; }          // «پی‌بی‌اس‌ها» → «PBSها»: the word itself is what is learned
+    var a = MANY.exec(parts(heard).core), b = MANY.exec(parts(to).core);
+    if (a && b && a[3] === b[3]){ heard = a[1]; to = b[1]; }          // «پی‌بی‌اس‌ها» → «PBSها»: the word itself is what is learned
     var from = wordKey(heard), core = parts(to).core;
     var list = loadFixes().filter(function(f){ return from ? f.from !== from : f.from || f.to !== core; });
     if (core && core !== parts(heard).core) list.unshift(from ? { from: from, heard: parts(heard).core, to: core } : { to: core });
@@ -19073,7 +19156,7 @@ function nbCommitMessage(list){
     } else if (m.type === 'done'){
       if (m.id !== V.job) return;
       V.phase = '';
-      V.now.words = applyFixes(m.words, loadFixes());
+      V.now.words = polish(m.words, V.nowLang);
       V.now.draft = null; V.now.edited = false; V.now.lang = V.nowLang;
       if (V.now === V.inl){ place(V.inl); if (!V.phase && unwritten()) write(unwritten()); return; }
       var old = V.before;
@@ -19212,6 +19295,14 @@ function nbCommitMessage(list){
   }
   ['wheel', 'touchmove'].forEach(function(n){ ta.addEventListener(n, function(){ if (V.rec && V.rec.at) V.rec.at.follow = false; }, { passive: true }); });
   function laterThan(sec){ return function(w){ return !sec || w.start == null || (w.start + w.end) / 2 > sec; }; }
+  /** Sentences that are over stay as they were made: a long dictation costs no more than its last sentence. */
+  function polishLive(rec, words){
+    var old = rec.made, sure = words.length - rec.open.length, cut = 0, same = old && old.lang === rec.lang && old.first === words[0] && old.last === words[old.n - 1] && old.n <= sure;
+    if (!same) old = { n: 0, out: [] };
+    for (var i = sure - 1; i > old.n; i--) if (/[.؟?!]$/.test(words[i - 1].text)){ cut = i; break; }
+    if (cut) old = rec.made = { lang: rec.lang, n: cut, first: words[0], last: words[cut - 1], out: old.out.concat(polish(words.slice(old.n, cut), rec.lang)) };
+    return old.out.concat(polish(words.slice(old.n), rec.lang));
+  }
   function writeSoon(rec){
     if (liveTimer) return;
     liveTimer = setTimeout(function(){
@@ -19220,7 +19311,7 @@ function nbCommitMessage(list){
       track(rec.at);
       var words = rec.words.concat(rec.open).filter(laterThan(rec.at.since));
       if (!words.length) return;
-      put(rec.at, wordsText(applyFixes(words, loadFixes())));
+      put(rec.at, wordsText(polishLive(rec, words)));
       rec.at.heard = words[words.length - 1].end || rec.at.heard;
     }, 250);
   }
@@ -19515,7 +19606,10 @@ function nbCommitMessage(list){
     setBox.className = 'nb-set-app vo-set';
     setBox.innerHTML = '<p class="nb-mini-text">جایی از متن بزن و بعد میکروفون را؛ هرچه بگویی همان‌جا نوشته می‌شود.</p>'
       + '<div class="nb-field"><label>زبان گفتار</label><div class="seg nb-seg">' + Object.keys(LANGS).map(function(l){ return '<button type="button" data-vo-lang="' + l + '" aria-pressed="' + (l === V.lang) + '">' + LANGS[l] + '</button>'; }).join('') + '</div></div>'
-      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان. مخفف انگلیسی را هم همین‌طور: «PBS» را که اضافه کنی، «پی بی اس» را PBS می‌نویسد.</p><div class="vo-words"></div>';
+      + [['abbr', 'مخفف‌های رایج به انگلیسی', '«وی پی ان» می‌شود VPN، «ای پی آی‌ها» می‌شود API‌ها'], ['tidy', 'مکث‌ها نوشته نشود', '«اوم» و کلمه‌ای که وسط فکر کردن دو بار گفته شده («من من»)']].map(function(o){
+          return '<label class="sw"><input type="checkbox" data-vo-opt="' + o[0] + '"' + (option(o[0]) ? ' checked' : '') + '><span class="sw-ui"></span><span><b>' + o[1] + '</b><small>' + o[2] + '</small></span></label>';
+        }).join('')
+      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان. مخفف انگلیسی را هم همین‌طور: اگر CRI را اضافه کنی، «سی آر آی» را CRI می‌نویسد.</p><div class="vo-words"></div>';
     setBox.addEventListener('click', function(e){
       var lang = e.target.closest('[data-vo-lang]');
       if (lang && !V.phase){
@@ -19523,6 +19617,7 @@ function nbCommitMessage(list){
         Array.prototype.forEach.call(setBox.querySelectorAll('[data-vo-lang]'), function(b){ b.setAttribute('aria-pressed', String(b === lang)); });
       } else onWords(e);
     });
+    setBox.addEventListener('change', function(e){ if (e.target.dataset.voOpt) storeSet('mz2-voice-' + e.target.dataset.voOpt, e.target.checked ? '1' : '0'); });
     setBox.addEventListener('keydown', onWordsKey);
     host.innerHTML = '';
     host.appendChild(setBox);
@@ -19559,7 +19654,7 @@ function nbCommitMessage(list){
   /* --- correcting --- */
   /** The words around the pressed one that together spell `to`; null when they do not. */
   function spelledAround(words, sel, to){
-    var by = spelled(parts(to).core, 2);
+    var by = spelled(parts(to).core, true);
     if (!by) return null;
     for (var i = Math.max(0, sel.j - 6); i <= sel.i; i++) for (var j = Math.min(words.length - 1, i + 6); j >= sel.j; j--){
       var run = words.slice(i, j + 1);
@@ -19687,7 +19782,7 @@ function nbCommitMessage(list){
     /** Another tab came in front: the caret of the last one says nothing about it. */
     switched: function(){ spot = { kind: '', tab: '' }; },
     close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
-    pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText, track: track, put: put },
+    pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText, polish: polish, track: track, put: put },
     heard: function(m){ onWorker(m); },
     learn: learn, fixes: loadFixes
   };

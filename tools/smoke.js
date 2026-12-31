@@ -2034,7 +2034,22 @@ win.addEventListener('error', (e) => { bootError = e.message; });
       ok('ویس: مخفف با «ها» و با «آ»ی مکث', f(said) === `و pbs. من دارم در مورد چی صحبت می${z}کنم؟ در مورد pbs${z}ها. pbs. در مورد pbs${z}ها بحث اینه که` && f(`پی${z}بی${z}اس${z}هاشون و پی${z}بی${z}اس${z}رو`) === `pbs${z}هاشون و pbs رو`, f(said));
       vo.learn('تن', 'بدن'); vo.learn(`کوبرنتیز${z}ها`, `کوبرنتیس${z}ها`);
       ok('ویس: «تنها» تن + ها نیست، و خود کلمه بی «ها» یاد گرفته می‌شود', f('تنها آمد') === 'تنها آمد' && f('کوبرنتیز') === 'کوبرنتیس' && f(`کوبرنتیز${z}ها`) === `کوبرنتیس${z}ها`, [f('تنها آمد'), vo.fixes()]); }
-    W.localStorage.removeItem('mz2-voice-words'); vo.learn('', 'PBS'); vo.learn('', 'OK');
+    W.localStorage.removeItem('mz2-voice-words');
+    { // what the model really wrote for these when they were spoken to it («~»: half space)
+      const f = (s, l = 'fa') => P.wordsText(P.polish(words(s.replace(/~/g, '\u200c')), l)).replace(/\u200c/g, '~');
+      const heard = { 'وی پی ان من وصل نمی~شه': 'VPN من وصل نمی~شه', 'وی پی انهاشون قطع شده': 'VPN~هاشون قطع شده', 'ای~پی~آیی~ها کند شدن': 'API~ها کند شدن', 'آی پیها رو چک کردم': 'IP~ها رو چک کردم',
+        'آیپی سرور رو بده': 'IP سرور رو بده', 'آدرس یو آر ال رو بفرست.': 'آدرس URL رو بفرست.', 'ام~آر رو مرج کن': 'MR رو مرج کن', 'ان اف اس رو مانت کن': 'NFS رو مانت کن', 'HTTP خطا می~ده': 'HTTP خطا می~ده', 'ام آر آی گرفتم': 'MRI گرفتم' };
+      const bad = Object.keys(heard).filter((k) => f(k) !== heard[k]).map((k) => [k, f(k)]);
+      ok('ویس: مخفف‌های رایج بی آنکه یاد داده شوند انگلیسی نوشته می‌شوند', !bad.length, bad);
+      const plain = ['او کی آمد', 'ما در خانه پی کار بی کاری', 'آدم آی کیو بالا', 'تنها آمد', 'خیلی خیلی خوب، به به', 'سی نفر این را دیدند', 'ویتامین آ و سی دی و دی وی دی'];
+      ok('ویس: فارسی معمولی دست نمی‌خورد', plain.every((s) => f(s) === s), plain.map((s) => f(s)));
+      ok('ویس: «اوم» و کلمهٔ دو بار گفته شده نوشته نمی‌شود', f('می~خوام اوم، من من بگم که که نه اوم.') === 'می~خوام من بگم که نه.', f('می~خوام اوم، من من بگم که که نه اوم.'));
+      vo.learn('', 'PBS'); vo.learn('', 'کوبرنتیز'); vo.learn('', 'انتقال');
+      ok('ویس: کلمهٔ خودم با یک حرف هم‌صدای اشتباه', f('پی بی از رو با کوبرنتیس~ها') === 'PBS رو با کوبرنتیز~ها' && f('انتقام گرفت') === 'انتقام گرفت', f('پی بی از رو با کوبرنتیس~ها'));
+      W.localStorage.setItem('mz2-voice-abbr', '0'); W.localStorage.setItem('mz2-voice-tidy', '0');
+      ok('ویس: هر دو از تنظیمات خاموش می‌شوند', f('وی پی ان من من') === 'وی پی ان من من' && f('پی بی اس') === 'PBS');
+      W.localStorage.removeItem('mz2-voice-abbr'); W.localStorage.removeItem('mz2-voice-tidy'); W.localStorage.removeItem('mz2-voice-words'); }
+    vo.learn('', 'PBS'); vo.learn('', 'OK');
     ok('ویس: مخففی که فقط در فهرست اضافه شده هم نوشته می‌شود', P.wordsText(P.applyFixes(words('با پی بی اس او کی آمد'), vo.fixes())) === 'با PBS او کی آمد');
     W.localStorage.removeItem('mz2-voice-words');
     ok('ویس: دکمهٔ مجزا، کنار «ویرایش» و روی گوشی بالای نوار پایین', !!doc.querySelector('.ui-near > .ui-edit + .ui-voice[data-action="voice"]') && !!doc.querySelector('body > #voFab[data-action="voice"]'));
@@ -2145,6 +2160,8 @@ win.addEventListener('error', (e) => { bootError = e.message; });
       const set = doc.querySelector('#nbModalBody .vo-set');
       set.querySelector('.vo-new').value = 'کوبرنتیز'; set.querySelector('[data-vo="add"]').click();
       ok('ویس: «کلمه‌های من» در تنظیمات است و کلمه می‌گیرد', vo.fixes()[0].to === 'کوبرنتیز' && /کوبرنتیز/.test(set.querySelector('ul').textContent));
+      const sw1 = set.querySelector('[data-vo-opt="abbr"]'); sw1.checked = false; sw1.dispatchEvent(new W.Event('change', { bubbles: true }));
+      ok('ویس: کلید مخفف‌ها در تنظیمات', W.localStorage.getItem('mz2-voice-abbr') === '0'); W.localStorage.removeItem('mz2-voice-abbr');
       set.querySelector('[data-vo="forget"]').click();
       ok('ویس: و کلمه را برمی‌دارد', vo.fixes().length === 0);
     }
