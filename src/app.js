@@ -849,6 +849,15 @@ var APP_CSS = [
   '.modal-foot [data-nb-mini-close],.modal-foot [data-close],.modal-foot [data-action$="-close"],.modal-foot .btn-cancel{order:99;}',      /* RTL: the main action at the outer (left) corner, انصراف beside it */
   '@media(max-width:640px){.modal-body{grid-template-columns:minmax(0,1fr);}.pdf-side{order:-1;flex-direction:row;}.pg{width:70px;}}',
   /* «ویس به متن» */
+  '#voFab{display:none;}',
+  '@media(max-width:760px){',
+  '  body.nb-nav-on #voFab{display:grid;place-items:center;position:fixed;z-index:214;left:14px;bottom:calc(var(--nb-nav-h,56px) + 16px + env(safe-area-inset-bottom,0px));width:52px;height:52px;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));background:var(--surface);color:var(--accent);box-shadow:0 6px 18px rgba(5,8,15,.22);cursor:pointer;}',
+  '  body.nb-nav-on #voFab .i{width:23px;height:23px;}',
+  '  body.nb-nav-on #voFab:active{background:color-mix(in srgb,var(--accent) 14%,var(--surface));}',
+  '  body.nb-nav-on:is(.nb-open,.readmode,.ip-tint) #voFab,body:has(textarea#input:focus) #voFab,body:has(:is(.modal,#deck,#palette,#nbMenu):not([hidden])) #voFab{display:none;}',
+  '  body.nb-nav-on:not(.readmode) #work[data-view="preview"] .preview{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));}',
+  '}',
+  '@media print{#voFab{display:none !important;}}',
   '.vo-box{width:min(600px,100%);display:flex;flex-direction:column;}',
   '.vo-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 4px;min-height:0;overflow:auto;}',
   '.vo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}',
@@ -8525,7 +8534,7 @@ var NB_CSS = [
   'body.ui-calm .bar-end{display:none;}          /* its buttons moved into .ui-near (ui.js §1a) */',
   '.ui-near{display:flex;align-items:center;gap:2px;margin-inline-start:6px;min-width:0;}',
   '.ui-export{display:flex;align-items:center;margin-inline-start:auto;}',
-  '.ui-edit,.ui-tools{width:auto;padding:0 12px;gap:6px;display:inline-flex;align-items:center;font-size:.8rem;font-weight:600;}',
+  '.ui-edit,.ui-tools,.ui-voice{width:auto;padding:0 12px;gap:6px;display:inline-flex;align-items:center;font-size:.8rem;font-weight:600;}',
   '.ui-edit[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent);}',
   '.ui-tools .chev{width:14px;height:14px;opacity:.7;}',
   'body.ui-calm .pane.out .ph-actions > [data-action^="zoom"],',
@@ -8542,7 +8551,7 @@ var NB_CSS = [
   '.ui-fmt{cursor:pointer;border-radius:7px;padding:2px 8px;border:1px solid var(--border);}',
   '.ui-fmt::after{content:" ▾";opacity:.6;}',
   '.ui-fmt:hover{background:var(--surface-2);color:var(--ink);}',
-  '@media(max-width:700px){.ui-edit span,.ui-tools span{display:none;}.ui-edit,.ui-tools{padding:0;width:36px;justify-content:center;}}',
+  '@media(max-width:700px){.ui-edit span,.ui-tools span,.ui-voice span{display:none;}.ui-edit,.ui-tools,.ui-voice{padding:0;width:36px;justify-content:center;}}',
   '/* --- «امروز» and tasks (home.js) --- */',
   '#zoomWrap.is-empty .hm{max-width:880px;margin:0 auto;}',
   '.hm{padding:8px 4px 24px;direction:rtl;text-align:right;}',
@@ -16064,6 +16073,23 @@ function nbCommitMessage(list){
     new MutationObserver(syncEdit).observe(work, { attributes: true, attributeFilter: ['data-view'] });
     syncEdit();
 
+    // «ویس»: speech to text, always in sight — here on a wide screen, a round button above the bottom bar on a phone
+    var voice = document.createElement('button');
+    voice.className = 'ib ui-voice';
+    voice.type = 'button';
+    voice.dataset.action = 'voice';
+    voice.setAttribute('aria-label', 'ویس به متن');
+    voice.setAttribute('data-tip', 'ویس به متن: ضبط یا فایل صوتی');
+    voice.innerHTML = icon('mic') + '<span>ویس</span>';
+    var fab = document.createElement('button');
+    fab.id = 'voFab';
+    fab.type = 'button';
+    fab.dataset.action = 'voice';
+    fab.setAttribute('aria-label', 'ویس به متن');
+    fab.innerHTML = icon('mic');
+    document.body.appendChild(fab);
+    [voice, fab].forEach(function(b){ b.addEventListener('mousedown', function(e){ e.preventDefault(); }); });    // the caret stays where the text goes
+
     // «ابزارها»: the occasional tools, out of sight until needed
     var tools = document.createElement('button');
     tools.className = 'ib ui-tools';
@@ -16153,7 +16179,7 @@ function nbCommitMessage(list){
       var near = document.createElement('div');
       near.className = 'ui-near';
       header.insertBefore(near, bar);
-      [ edit,
+      [ edit, voice,
         $('btnHistory') && $('btnHistory').closest('.pop-wrap'),
         tools, pal,
         $('btnSettings') && $('btnSettings').closest('.pop-wrap')
@@ -17868,7 +17894,7 @@ function nbCommitMessage(list){
   });
   // a press on the dark page around the sheet (not the text box) ends editing; judged where it starts
   // so a selection dragged out of the text never counts. «تمام» stays phone-only.
-  var IP_STAY = 'textarea, .mdbar, .pane-head, #nbNav, #nbTop, .bar, .tabs, .status, .modal, .pop, .ctx-menu, #nbMenu, #nbMini, #nbMini2, #nbModal, .findbar, #palette, .toast, .fabs';
+  var IP_STAY = 'textarea, .mdbar, #voFab, .pane-head, #nbNav, #nbTop, .bar, .tabs, .status, .modal, .pop, .ctx-menu, #nbMenu, #nbMini, #nbMini2, #nbModal, .findbar, #palette, .toast, .fabs';
   document.addEventListener('mousedown', function(e){
     if (state.view !== 'editor' || e.button !== 0) return;
     if (e.detail > 1) return;                                 // the second press of a double-click is still the gesture that opened the editor
