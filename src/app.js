@@ -848,6 +848,43 @@ var APP_CSS = [
   '.modal-foot .btn-primary{order:-1;}',
   '.modal-foot [data-nb-mini-close],.modal-foot [data-close],.modal-foot [data-action$="-close"],.modal-foot .btn-cancel{order:99;}',      /* RTL: the main action at the outer (left) corner, انصراف beside it */
   '@media(max-width:640px){.modal-body{grid-template-columns:minmax(0,1fr);}.pdf-side{order:-1;flex-direction:row;}.pg{width:70px;}}',
+  /* «ویس به متن» */
+  '.vo-box{width:min(600px,100%);display:flex;flex-direction:column;}',
+  '.vo-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 4px;min-height:0;overflow:auto;}',
+  '.vo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}',
+  '.vo-row .nb-input{flex:1 1 9em;min-width:0;width:auto;margin:0;}',
+  '#voiceModal .btn-primary,#voiceModal .btn-soft{height:40px;justify-content:center;}',
+  '#voiceModal .vo-ic{width:40px;padding:0;}',
+  '@media(max-width:520px){.vo-row .btn-primary.vo-rec,.vo-row [data-vo="file"]{flex:1 1 0;}.vo-row #voLang{flex:1 1 100%;margin:0;}.vo-row #voLang>button{flex:1 1 0;}}',
+  '.vo-box button:disabled{opacity:.45;cursor:default;}',
+  '.vo-rec.on{background:#dc2626;}',
+  '.vo-row .seg{margin-inline-start:auto;}',
+  '.vo-row .seg>button{padding:5px 12px;font-size:.8rem;}',
+  '.vo-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:.82rem;line-height:1.9;color:var(--muted);}',
+  '.vo-state:empty{display:none;}',
+  '.vo-state p{margin:0;}',
+  '.vo-state progress{flex:1 1 8em;height:6px;accent-color:var(--accent);}',
+  '.vo-state .vo-err{color:#dc2626;}',
+  '.vo-time{font-size:1.3rem;color:var(--ink);font-variant-numeric:tabular-nums;}',
+  '.vo-level{flex:0 1 160px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden;}',
+  '.vo-level i{display:block;height:100%;width:0;background:#dc2626;transition:width .08s linear;}',
+  '.vo-text{max-height:42vh;overflow:auto;padding:10px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);line-height:2.1;overflow-wrap:anywhere;}',
+  '.vo-text p{margin:0 0 8px;white-space:pre-wrap;}',
+  '.vo-text p:last-child{margin:0;}',
+  '.vo-soft{color:var(--muted);}',
+  '.vo-w{cursor:pointer;border-radius:5px;padding:2px 1px;}',
+  '@media(hover:hover){.vo-w:hover{background:var(--surface-2);}}',
+  '.vo-w.fixed{text-decoration:underline dotted var(--accent);text-underline-offset:5px;}',
+  '.vo-w.on{background:color-mix(in srgb,var(--accent) 22%,transparent);}',
+  '.vo-edit{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:var(--surface-2);}',
+  '.vo-edit[hidden],.vo-words[hidden],.vo-text[hidden]{display:none;}',
+  '.vo-sub{font-size:.8rem;gap:6px 14px;}',
+  '.vo-sub label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;}',
+  '.vo-link{border:0;background:none;padding:4px 0;font:inherit;font-size:.8rem;color:var(--accent);cursor:pointer;}',
+  '.vo-words{font-size:.86rem;}',
+  '.vo-words ul{list-style:none;margin:8px 0;padding:0;max-height:26vh;overflow:auto;}',
+  '.vo-words li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);}',
+  '.vo-words s{color:var(--muted);}',
   '.toast{position:fixed;bottom:52px;left:50%;transform:translate(-50%,12px);display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:14px;font-size:.84rem;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99;max-width:calc(100vw - 32px);box-shadow:0 18px 40px -12px rgba(0,0,0,.4);}',
   '.toast.show{opacity:1;transform:translate(-50%,0);}',
   '.toast .i{width:16px;height:16px;color:var(--accent-2);}',
@@ -7194,6 +7231,7 @@ if (typeof document !== 'undefined'){
     'png-copy': { label: 'کپی تصویر کل سند (برای تلگرام)', icon: 'image', kw: 'png image screenshot copy telegram', run: function(){ pngOfDocument(true); } },
     'png-download': { label: 'دانلود تصویر PNG کل سند', icon: 'image', kw: 'png image screenshot download', run: function(){ pngOfDocument(false); } },
     'fa-edit': { label: 'ویراستار فارسی (نیم‌فاصله، علائم، حروف عربی)', icon: 'spell', kw: 'persian edit zwnj virastar', run: openFaEdit },
+    'voice': { label: 'ویس به متن (فارسی و انگلیسی، روی همین دستگاه)', icon: 'mic', kw: 'voice speech transcribe dictate record audio ogg telegram ضبط صدا گفتار دیکته', run: function(){ window.mizkarVoice.open(); } },
     'fa-apply': { label: 'اعمال ویرایش', icon: 'check', hidden: true, run: applyFaEdit },
     'fa-close': { label: 'بستن', icon: 'x', hidden: true, run: closeFaEdit },
     'render-all': { label: 'نمایش کامل متن بزرگ', icon: 'file', hidden: true, run: function(){ renderAllFor = ta.value.length; toast('در حال ساخت پیش‌نمایش کامل…', 'file'); setTimeout(render, 50); } },
@@ -7701,7 +7739,7 @@ if (typeof document !== 'undefined'){
     if (document.activeElement === ta) ta.blur();
   }
   document.addEventListener('paste', function(e){
-    if (isEditable(e.target) || !palette.hidden || !pdfModal.hidden || !e.clipboardData) return;
+    if (isEditable(e.target) || !palette.hidden || !pdfModal.hidden || window.mizkarVoice.shown() || !e.clipboardData) return;
     var text = e.clipboardData.getData('text/plain');
     var file = e.clipboardData.files && e.clipboardData.files[0];
     if (!text && file && /^text\/|json|xml|yaml|csv/.test(file.type)){ e.preventDefault(); loadFile(file); return; }
@@ -7857,6 +7895,7 @@ if (typeof document !== 'undefined'){
     if (e.key === 'Escape'){
       if (!palette.hidden){ closePalette(); return; }
       if (!pdfModal.hidden){ closePdf(); return; }
+      if (window.mizkarVoice.shown()){ window.mizkarVoice.close(); return; }
       if (!faModal.hidden){ closeFaEdit(); return; }
       if (!timeModal.hidden){ closeTimeConverter(); return; }
       if (!netModal.hidden){ closeNetCalc(); return; }
@@ -7887,7 +7926,7 @@ if (typeof document !== 'undefined'){
       if (!isEditable(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyN' || e.code === 'KeyP')){ e.preventDefault(); cmpGo(cmpState.idx + (e.code === 'KeyN' ? 1 : -1)); }
       return;
     }
-    var free = !isEditable(e.target) && palette.hidden && pdfModal.hidden && faModal.hidden && timeModal.hidden && netModal.hidden && toolModal.hidden;
+    var free = !isEditable(e.target) && palette.hidden && pdfModal.hidden && faModal.hidden && timeModal.hidden && netModal.hidden && toolModal.hidden && !window.mizkarVoice.shown();
     if (free && !mod && !e.altKey && !e.shiftKey && e.code === 'KeyE'){ e.preventDefault(); openDrawer(); return; }
     if (free && mod && !e.altKey && ((e.shiftKey && e.code === 'KeyZ') || (!e.shiftKey && e.code === 'KeyY')) && redoStack.length){ e.preventDefault(); redoReplace(); return; }
     if (free && mod && !e.altKey && !e.shiftKey && e.code === 'KeyZ' && undoStack.length){ e.preventDefault(); undoReplace(); return; }
@@ -8034,7 +8073,7 @@ if (typeof document !== 'undefined'){
    */
   var updOpenedAt = Date.now(), updQueued = false;
   function updBusy(){
-    return document.activeElement === ta || !!document.querySelector('.modal:not([hidden]), #nbMenu:not([hidden])');
+    return document.activeElement === ta || !!document.querySelector('.modal:not([hidden]), #nbMenu:not([hidden])') || window.mizkarVoice.pending();
   }
   function updAuto(){
     if (updQueued) return;
@@ -8047,7 +8086,7 @@ if (typeof document !== 'undefined'){
     if (Date.now() - updOpenedAt < 15000 && !updBusy()){ applyUpdate(); return; }
     var later = function(){
       // backgrounded with a dialog open (ثبت سریع, a new note…): its text is not saved yet — wait for a cleaner moment
-      if (!document.hidden || document.querySelector('.modal:not([hidden])')) return;
+      if (!document.hidden || document.querySelector('.modal:not([hidden])') || window.mizkarVoice.pending()) return;
       document.removeEventListener('visibilitychange', later);
       applyUpdate();
     };
@@ -8790,7 +8829,7 @@ var NB_CSS = [
   '  /* a real grid, not centred flex lines: every button sits in its own column, so the second row lines up with',
   '     the first one instead of sliding under other columns */',
   '  /* seven columns: 13 buttons become two aligned rows (7+6) on any phone width */',
-  '  .pane.editor .mdbar{ display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; overflow-x:visible; padding:4px 6px; }',
+  '  .pane.editor .mdbar{ display:grid; grid-template-columns:repeat(8, 1fr); gap:2px; overflow-x:visible; padding:4px 6px; }',
   '  .pane.editor .mdbar:not(.mdbar-all) > :not(.mdb-pri):not(.mdb-more){ display:none; }',
   '  .pane.editor .mdbar > .mdb-more{ display:flex; order:99; }',
   '  .pane.editor .mdbar.mdbar-all > .mdb-more{ color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }',
@@ -11725,6 +11764,7 @@ function nbCommitMessage(list){
       null,
       { label: 'یادداشت جدید', act: function(){ nbNewDialog(); } },
       { label: 'ثبت سریع', act: function(){ nbQuickInbox(''); } },
+      { label: 'ویس به متن', act: function(){ runAction('voice'); } },
       { label: 'یادداشت امروز', act: function(){ if (ACTIONS['nb-today']) ACTIONS['nb-today'].run(); } },
       null,
       { label: 'پوشهٔ جدید', act: function(){ nbNewFolder(''); } },
@@ -12994,6 +13034,7 @@ function nbCommitMessage(list){
       if (m.id === 'nbModal'){ nbCloseSettings(); return; }
       if (m.id === 'nbMini'){ nbCloseMini('nbMini2'); nbCloseMini(); return; }
       if (m.id === 'nbMini2'){ nbCloseMini('nbMini2'); return; }
+      if (m.id === 'voiceModal'){ window.mizkarVoice.close(); return; }      // a running recording ends too
       if (m.id === 'pdfModal' && typeof closePdf === 'function'){ closePdf(); return; }
       if (m.id === 'faModal' && typeof closeFaEdit === 'function'){ closeFaEdit(); return; }
       if (m.id === 'timeModal' && typeof closeTimeConverter === 'function'){ closeTimeConverter(); return; }
@@ -13838,7 +13879,8 @@ function nbCommitMessage(list){
   }, true);
 
   /* ================= ثبت سریع و دریافت از «اشتراک گذاری» ================= */
-  function nbQuickInbox(prefill){
+  /** `taken` runs once the text is really in a note or a tab (not when the dialog is cancelled). */
+  function nbQuickInbox(prefill, taken){
     var body = '<div class="nb-field"><label>متن</label><textarea class="nb-input nb-ta" id="nbQuickText" dir="auto" rows="6" placeholder="هر چه هست را بریز اینجا…">' + escapeHtml(prefill || '') + '</textarea></div>'
       + '<div class="nb-field"><label>مجموعه</label><select id="nbQuickCol">'
       + C.collections.map(function(c, i){ return '<option value="' + escapeHtml(c.id) + '"' + (i === 0 ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>'; }).join('')
@@ -13853,6 +13895,7 @@ function nbCommitMessage(list){
       nbPhoneLeavePanel();
       openTab(text, 'auto', 'در تب موقت باز شد — به دفترچه نرفت');
       setView('preview'); saveState();
+      if (taken) taken();
     };
     $('nbMiniOk').onclick = function(){
       var text = $('nbQuickText').value.trim();
@@ -13872,6 +13915,7 @@ function nbCommitMessage(list){
         var fm = nbParseFm(f.text);
         if (!nbWrite(made.path, f.text.replace(fm.raw, fm.raw) + '\n' + text + '\n')) return;
       }
+      if (taken) taken();
       nbCloseMini();
       nbOpen(made.path, made.cursor);
       toast('ثبت شد: ' + made.path, 'check');
@@ -15830,6 +15874,7 @@ function nbCommitMessage(list){
       }).join('')
       + '<button type="button" class="btn-soft" data-home="new">' + icon('plus') + 'یادداشت جدید</button>'
       + '<button type="button" class="btn-soft" data-home="quick">' + icon('pen') + 'ثبت سریع</button>'
+      + '<button type="button" class="btn-soft" data-home="voice">' + icon('mic') + 'ویس به متن</button>'
       + '<button type="button" class="btn-soft" data-home="clip">' + icon('clipboard') + 'موقت از کلیپ‌بورد</button>'
       + '<button type="button" class="btn-soft" data-home="blank">' + icon('plus') + 'موقت خالی</button>'
       + '</div><div class="hm-grid">'
@@ -15949,6 +15994,7 @@ function nbCommitMessage(list){
     else if (what === 'temps'){ NB.section = 'temps'; nbSidebar(true); nbRender(); }
     else if (what === 'new') nbNewDialog(C.collections[0] && C.collections[0].id, null, new Date());
     else if (what === 'quick') nbQuickInbox();
+    else if (what === 'voice') runAction('voice');
     else if (what === 'clip') window.mizkarTemp.clip();
     else if (what === 'blank') window.mizkarTemp.blank();
     else if (what === 'tasks'){ NB.section = 'tasks'; nbSidebar(true); nbRender(); }
@@ -16031,7 +16077,7 @@ function nbCommitMessage(list){
     bar.insertBefore(tools, pal || null);
     var TOOL_ITEMS = [
       ['open', 'باز کردن فایل…'], ['toolbox', 'جعبه‌ابزار (Base64، URL، Hash، UUID…)'], ['net-calc', 'ماشین‌حساب شبکه'],
-      ['time-convert', 'تبدیل زمان و تاریخ شمسی'], ['compare', 'مقایسهٔ دو متن یا JSON'], ['fa-edit', 'ویراستار فارسی'],
+      ['time-convert', 'تبدیل زمان و تاریخ شمسی'], ['compare', 'مقایسهٔ دو متن یا JSON'], ['fa-edit', 'ویراستار فارسی'], ['voice', 'ویس به متن'],
       ['convert', 'تبدیل فرمت'], ['present', 'ارائه (اسلاید)'], null,
       ['theme', 'تم: خودکار / روشن / تیره'], ['dir', 'جهت پایه: راست‌به‌چپ / چپ‌به‌راست'], ['install', 'نصب به‌عنوان برنامه']
     ];
@@ -16209,6 +16255,7 @@ function nbCommitMessage(list){
       null,
       { label: 'یادداشت جدید', act: function(){ nbNewDialog(); } },
       { label: 'ثبت سریع', act: function(){ nbQuickInbox(); } },
+      { label: 'ویس به متن', act: function(){ runAction('voice'); } },
       { label: 'یادداشت امروز', act: function(){ if (ACTIONS['nb-today']) ACTIONS['nb-today'].run(); } },
       null,
       { label: 'همگام سازی: ' + (($('nbSync') && $('nbSync').textContent) || 'دفترچه'), act: function(){ nbToggleSyncPop(null); } },
@@ -18380,6 +18427,789 @@ function nbCommitMessage(list){
   window.nbPaletteItems = nbPaletteItems;
   window.nbQuickFiles = nbQuickFiles;
   window.nbShamsiLabel = nbShamsiLabel;          // the front matter strip shows date:/created: in Shamsi
+  window.nbPhoneLeavePanel = nbPhoneLeavePanel;
+})();
+
+/* ================= ویس به متن =================
+ * Speech to text on the device itself (tinyasr, Telegram's open engine: vendor/voice/README.md). The model is downloaded
+ * once into its own cache («daftarcheh-voice»: the caches named mizkar-* go away with every release, this one stays);
+ * nothing that is said leaves the device. The user's corrections are remembered: the engine is told about the words,
+ * and what it still hears wrong is replaced.
+ */
+(function(){
+  var VOICE_CACHE = 'daftarcheh-voice', FIX_KEY = 'mz2-voice-words', LANG_KEY = 'mz2-voice-lang';
+  var RATE = 16000, MAX_MIC = 30 * 60, MAX_FILE = 60 * 60, IDLE_MS = 90000, STALL_MS = 15000;
+  var BIAS = 3;                    // how strongly the user's own words are preferred (5 starts to invent them)
+  var FIX_MAX = 500, BIAS_MAX = 120;
+  /* The model files, by the hash of what is inside (unpacked): any of the addresses will do, a changed file will not. */
+  var SOURCES = [
+    'https://dkaraush.github.io/tinyasr/models/',
+    'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/',
+    'https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/'
+  ];
+  /* A model for each language, downloaded when that language is first used. (There is a joint en-fa model as well: older,
+     and it leaves out whatever English is said in the middle of Persian.) */
+  var MODELS = {
+    fa: { name: 'fa.tzf.gz', size: 35815700, sha: 'a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e' },
+    en: { name: 'en-ru-uk.tzf.gz', size: 33400935, sha: '78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69' }
+  };
+  var SHARED = {
+    vad: { name: 'silero_vad.onnx.gz', size: 1936861, sha: 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31' },
+    para: { name: 'tinypar.tpar.gz', size: 714848, sha: '0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9' }
+  };
+  var LANGS = { fa: 'فارسی', en: 'English' };
+  // what a sentence puts around a word; «C++», «.NET», «۵۰٪» and «مثلاً» keep their own signs
+  var EDGE = /^([«“‘"'([{…]*)([\s\S]*?)([،؛؟,;:!?.…»”’"')\]}]*)$/;
+
+  /* --- words: pure helpers --- */
+  /** «(سلام،» → before, the word itself, after. */
+  function parts(text){ var m = EDGE.exec(String(text || '')); return { pre: m[1], core: m[2], post: m[3] }; }
+  /** What two spellings of the same heard word share: no half space, no Arabic letters, no case, no punctuation around. */
+  function wordKey(text){
+    return String(text || '').normalize('NFC').split(/\s+/).map(function(w){
+      return parts(w.replace(/[\u200c\u200d\u064b-\u0652\u0670]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')).core.toLowerCase();
+    }).filter(Boolean).join(' ');
+  }
+  function isBreak(w){ return /^\n+$/.test(w.text); }
+  function wordsText(words){
+    var s = '';
+    words.forEach(function(w){ s += (!s || w.join || /\n$/.test(s) ? '' : ' ') + w.text; });
+    return s.trim();
+  }
+  /** Words i..j as one, with a new text; what was heard stays with it. */
+  function mergeWords(words, i, j, text, auto){
+    var first = words[i], last = words[j];
+    var made = { text: text, start: first.start, end: last.end, heard: wordsText(words.slice(i, j + 1).map(function(w){ return { text: w.heard || w.text, join: w.join }; })) };
+    if (first.join) made.join = true;
+    if (auto) made.auto = true;
+    return words.slice(0, i).concat(text ? [made] : [], words.slice(j + 1));
+  }
+  /** The remembered corrections on what was heard; the longest one wins («پارکس اورک» before «پارکس»). */
+  function applyFixes(words, fixes){
+    var map = {}, most = 0;
+    fixes.forEach(function(f){
+      if (!f.from || map['k' + f.from]) return;
+      map['k' + f.from] = f.to;
+      most = Math.max(most, f.from.split(' ').length);
+    });
+    for (var i = 0; i < words.length; i++){
+      for (var n = Math.min(most, words.length - i); n > 0; n--){
+        var run = words.slice(i, i + n);
+        if (run.some(function(w, k){ var p = parts(w.text); return isBreak(w) || !p.core || (k && p.pre) || (k < n - 1 && p.post); })) continue;   // not across a stop
+        var to = map['k' + wordKey(run.map(function(w){ return w.text; }).join(' '))];
+        if (to === undefined) continue;
+        var a = parts(run[0].text), z = parts(run[n - 1].text), text = a.pre + to + z.post;
+        if (text !== wordsText(run)) words = mergeWords(words, i, i + n - 1, text, true);
+        break;
+      }
+    }
+    return words;
+  }
+  function biasText(fixes){
+    var seen = {};
+    return fixes.map(function(f){ return f.to; }).filter(function(t){
+      if (!t || seen['k' + t] || t.split(' ').length > 5) return false;
+      return (seen['k' + t] = true);
+    }).slice(0, BIAS_MAX).join('، ');
+  }
+
+  /* --- the user's words, kept in this browser --- */
+  function loadFixes(){
+    try {
+      var list = JSON.parse(storeGet(FIX_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(function(f){ return f && typeof f.to === 'string' && f.to; }) : [];
+    } catch(e){ return []; }
+  }
+  function saveFixes(list){ storeSet(FIX_KEY, JSON.stringify(list.slice(0, FIX_MAX))); }
+  /** «heard» is written «to» from now on; without «heard» it is just a word to expect. The same as heard: the rule goes. */
+  function learn(heard, to){
+    var from = wordKey(heard), core = parts(to).core;
+    var list = loadFixes().filter(function(f){ return from ? f.from !== from : f.from || f.to !== core; });
+    if (core && core !== parts(heard).core) list.unshift(from ? { from: from, heard: parts(heard).core, to: core } : { to: core });
+    saveFixes(list);
+  }
+
+  /* --- the model: from this browser's cache, or downloaded into it --- */
+  function cacheUrl(f){ return new URL('voice-model/' + f.sha.slice(0, 12) + '/' + f.name, location.href).href.replace(/[?#].*$/, ''); }
+  function openCache(){ return window.caches ? caches.open(VOICE_CACHE).catch(function(){ return null; }) : Promise.resolve(null); }
+  function unpack(buf){
+    var b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    if (b[0] !== 0x1f || b[1] !== 0x8b) return Promise.resolve(buf);      // the server or the browser already did
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  function hex(buf){ return Array.prototype.map.call(new Uint8Array(buf), function(x){ return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  /** An address that goes quiet (filtered, or a dead connection) is given up after STALL_MS, and the next one is tried. */
+  function download(url, onBytes){
+    var stop = new AbortController(), timer = 0;
+    function alive(){ clearTimeout(timer); timer = setTimeout(function(){ stop.abort(); }, STALL_MS); }
+    alive();
+    return fetch(url, { mode: 'cors', credentials: 'omit', signal: stop.signal }).then(function(r){
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      alive();
+      if (!r.body || !r.body.getReader) return r.arrayBuffer();
+      var rd = r.body.getReader(), got = [], n = 0;
+      function next(){
+        return rd.read().then(function(x){
+          alive();
+          if (x.done) return new Blob(got).arrayBuffer();
+          got.push(x.value); n += x.value.length; onBytes(n);
+          return next();
+        });
+      }
+      return next();
+    }).then(function(buf){ clearTimeout(timer); return buf; }, function(err){ clearTimeout(timer); throw err.name === 'AbortError' ? new Error('download') : err; });
+  }
+  /** One file, unpacked: { buf }. Each address is tried in turn; only the right content is accepted, and kept. */
+  function modelFile(f, onBytes){
+    return openCache().then(function(cache){
+      var key = cacheUrl(f);
+      function fromNet(i, why){
+        if (i >= SOURCES.length) return Promise.reject(why || new Error('download'));
+        return download(SOURCES[i] + f.name, onBytes).then(function(packed){
+          return unpack(packed).then(function(buf){
+            return crypto.subtle.digest('SHA-256', buf).then(function(d){
+              if (hex(d) !== f.sha) throw new Error('checksum');
+              var keep = cache ? cache.put(key, new Response(packed)).catch(function(){ V.notKept = true; }) : (V.notKept = true);
+              return Promise.resolve(keep).then(function(){ return buf; });
+            });
+          });
+        }).catch(function(err){ onBytes(0); return fromNet(i + 1, err); });
+      }
+      if (!cache) return fromNet(0);
+      return cache.match(key).then(function(hit){
+        if (!hit) return fromNet(0);
+        return hit.arrayBuffer().then(unpack).then(function(buf){
+          return crypto.subtle.digest('SHA-256', buf).then(function(d){ if (hex(d) !== f.sha) throw new Error('checksum'); onBytes(f.size); return buf; });
+        }).catch(function(){ return fromNet(0); });                      // damaged in storage: fetched again
+      });
+    });
+  }
+  function filesOf(lang){ return { model: MODELS[lang], vad: SHARED.vad, para: SHARED.para }; }
+  function haveModel(lang){
+    return openCache().then(function(cache){ return cache ? cache.match(cacheUrl(MODELS[lang])).then(function(r){ return !!r; }) : false; }).catch(function(){ return false; });
+  }
+  /** Files of an older model go once the current ones are in. */
+  function dropOldFiles(){
+    var keep = [MODELS.fa, MODELS.en, SHARED.vad, SHARED.para].map(cacheUrl).concat(WASM.map(wasmUrl));
+    return openCache().then(function(cache){
+      return cache && cache.keys().then(function(ks){
+        return Promise.all(ks.filter(function(k){ return keep.indexOf(k.url) < 0; }).map(function(k){ return cache.delete(k); }));
+      });
+    }).catch(function(){});
+  }
+  /* the engine itself ships with the app, and is kept beside the model: offline works even right after an update */
+  var WASM = ['tinyasr-relaxed.wasm', 'tinyasr.wasm'], WASM_V = '10-c2e03f2';
+  function wasmUrl(name){ return new URL('vendor/voice/' + name + '?v=' + WASM_V, location.href.replace(/[?#].*$/, '')).href; }
+  function wasmFile(){
+    function get(name){
+      return openCache().then(function(cache){
+        return (cache ? cache.match(wasmUrl(name)) : Promise.resolve(null)).then(function(hit){
+          if (hit) return hit.arrayBuffer();
+          return fetch(wasmUrl(name)).then(function(r){
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var copy = r.clone();
+            return r.arrayBuffer().then(function(buf){
+              return Promise.resolve(cache && cache.put(wasmUrl(name), copy).catch(function(){})).then(function(){ return buf; });
+            });
+          });
+        });
+      });
+    }
+    // «relaxed SIMD» is the faster build; a browser without it takes the plain one
+    return get(WASM[0]).then(function(b){ return WebAssembly.validate(b) ? b : get(WASM[1]); });
+  }
+
+  /* --- the engine, in a worker of its own (this function runs there, on its own source: nothing outside it exists) --- */
+  function voiceWorker(){
+    var x, M = 0, S = 0;
+    function mem(){ return new Uint8Array(x.memory.buffer); }
+    function str(p){ if (!p) return ''; var m = mem(), e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); }
+    function withBytes(b, fn){ var p = x.tinyasr_alloc(b.length); mem().set(b, p); try { return fn(p); } finally { x.tinyasr_dealloc(p, b.length); } }
+    function withStr(s, fn){ return withBytes(new TextEncoder().encode(s + '\0'), fn); }
+    function withErr(fn){ return withBytes(new Uint8Array(512), function(e){ var r = fn(e); if (!r) throw new Error(str(e) || 'engine'); return r; }); }
+    function withPcm(a, fn){                                  // 16-bit samples in, floats for the engine
+      var p = x.tinyasr_alloc(a.length * 4), f = new Float32Array(x.memory.buffer, p, a.length);
+      for (var i = 0; i < a.length; i++) f[i] = a[i] / 32768;
+      try { return fn(p); } finally { x.tinyasr_dealloc(p, a.length * 4); }
+    }
+    function endLive(){ if (S){ x.tinyasr_session_free(S); S = 0; } }
+    var on = {
+      init: function(m){
+        x = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now: function(){ return performance.now() / 1000; } } }).exports;
+        var asr = new Uint8Array(m.model), vad = new Uint8Array(m.vad), para = new Uint8Array(m.para);
+        M = withBytes(asr, function(a){ return withBytes(vad, function(v){ return withErr(function(e){ return x.tinyasr_load(a, asr.length, v, vad.length, e, 512); }); }); });
+        withBytes(para, function(p){ x.tinyasr_set_para(M, p, para.length, 0, 0); });
+        postMessage({ type: 'ready' });
+      },
+      live: function(m){
+        endLive();
+        S = withStr(m.lang, function(l){ return withErr(function(e){ return x.tinyasr_session_new(M, l, x.tinyasr_clock(), 1, 0, e, 512); }); });
+      },
+      audio: function(m){
+        var ev = S ? JSON.parse(withPcm(m.pcm, function(p){ return str(x.tinyasr_session_push(S, p, m.pcm.length)); }) || '[]') : [];
+        postMessage({ type: 'live', id: m.id, ev: ev });
+      },
+      file: function(m){
+        endLive();
+        var total = m.pcm.length, words = [];
+        var f = withStr(m.lang, function(l){ return withErr(function(e){ return x.tinyasr_file_new(M, l, 4, e, 512); }); });
+        try {
+          if (m.bias) withStr(m.bias, function(b){ x.tinyasr_file_set_context(f, b, 0, 0, m.score); });
+          var drain = function(){
+            for (var r; (r = x.tinyasr_file_next(f));) words = words.concat(JSON.parse(str(r)));
+            postMessage({ type: 'progress', id: m.id, done: Math.min(1, x.tinyasr_file_position(f) * 16000 / total) });
+          };
+          for (var at = 0; at < total; at += 80000){
+            var part = m.pcm.subarray(at, at + 80000);
+            withPcm(part, function(p){ x.tinyasr_file_push(f, p, part.length); });
+            drain();
+          }
+          x.tinyasr_file_finish(f);
+          drain();
+        } finally { x.tinyasr_file_free(f); }
+        postMessage({ type: 'done', id: m.id, words: words });
+      }
+    };
+    onmessage = function(e){
+      try { on[e.data.type](e.data); }
+      catch(err){ postMessage({ type: 'error', during: e.data.type, id: e.data.id, text: String(err && err.message || err) }); }
+    };
+  }
+
+  /* --- state --- */
+  /* segs: what was said so far, a paragraph each: { pcm, lang, words, edited } — a new recording adds one.
+     phase: '' (nothing going on), 'mic' (the permission question), 'rec', 'work' (writing the text). */
+  var V = { phase: '', segs: [], eng: null, worker: null, job: 0, lang: storeGet(LANG_KEY) === 'en' ? 'en' : 'fa', sel: null, panel: false, got: {}, have: false, notKept: false };
+  var idleTimer = 0;
+  /** The engine with the model of one language: one at a time is in memory. */
+  function engine(lang){
+    clearTimeout(idleTimer);
+    if (V.eng && V.engLang !== lang) stopEngine();
+    if (V.eng) return V.eng;
+    V.engLang = lang;
+    if (!window.WebAssembly || !window.DecompressionStream || !window.crypto || !crypto.subtle) return Promise.reject(new Error('old browser'));
+    V.got = {}; V.err = ''; V.notKept = false;
+    var files = filesOf(lang), names = Object.keys(files);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});    // not to be cleaned up by the browser
+    var mine = V.eng = Promise.all([wasmFile()].concat(names.map(function(k){
+      return modelFile(files[k], function(n){ if (V.eng === mine){ V.got[k] = n; drawState(); } });
+    }))).then(function(b){
+      if (V.eng !== mine) throw new Error('stopped');
+      return new Promise(function(resolve, reject){
+        var src = URL.createObjectURL(new Blob(['(' + voiceWorker.toString() + ')();'], { type: 'text/javascript' }));
+        var w = new Worker(src);
+        V.worker = w;
+        w.onerror = function(e){ if (e.preventDefault) e.preventDefault(); failed(e.message || 'worker'); reject(new Error(e.message || 'worker')); };
+        w.onmessage = function(e){
+          if (e.data.type === 'ready'){
+            URL.revokeObjectURL(src);
+            V.ready = true;
+            if (lang === V.lang) V.have = !V.notKept;
+            dropOldFiles();
+            drawState();
+            resolve(w);
+          } else if (e.data.type === 'error' && e.data.during === 'init') reject(new Error(e.data.text));
+          else onWorker(e.data);
+        };
+        w.postMessage({ type: 'init', wasm: b[0], model: b[1], vad: b[2], para: b[3] }, b);
+      });
+    });
+    mine.catch(function(){ if (V.eng === mine) stopEngine(); });
+    return mine;
+  }
+  function stopEngine(){
+    if (V.worker) V.worker.terminate();
+    V.worker = V.eng = null; V.ready = false; V.live = null;
+  }
+  /** The model holds ~150 MB of memory: given back a while after the window closes. */
+  function restLater(){
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function(){ if (!V.phase && (!box || box.hidden)) stopEngine(); }, IDLE_MS);
+  }
+  function errText(err){
+    var s = String(err && err.message || err);
+    if (/old browser/.test(s)) return 'این مرورگر برای تبدیل ویس قدیمی است؛ به‌روزش کن.';
+    if (/checksum/.test(s)) return 'فایل مدل با نسخهٔ مورد انتظار یکی نبود؛ دانلود نشد.';
+    if (/HTTP|fetch|network|load failed|download/i.test(s)) return 'مدل دانلود نشد. اینترنت را بررسی کن و دوباره بزن.';
+    return 'موتور تبدیل اجرا نشد: ' + s;
+  }
+  /** The engine stopped in the middle: what was recorded stays, and can be tried again. */
+  function failed(why){
+    stopEngine();
+    if (V.phase === 'work') V.phase = '';
+    V.err = errText(why);
+    draw();
+  }
+
+  /* --- microphone --- */
+  /** The device's own rate, made 16 kHz in the audio thread: 40 ms pieces of 16-bit samples. */
+  var WORKLET = 'class P extends AudioWorkletProcessor{constructor(){super();this.r=sampleRate/16000;this.t=0;this.p=0;this.o=[]}'
+    + 'process(i){const c=i[0][0];if(!c)return true;const r=this.r,n=c.length,x=new Float32Array(n+1);x[0]=this.q||0;'
+    + 'for(let j=0;j<n;j++){const a=j?c[j-1]:this.p,d=j+1<n?c[j+1]:c[j];x[j+1]=r>=2?(a+c[j]+d)/3:c[j]}'
+    + 'let t=this.t;while(t<n){const k=Math.floor(t),f=t-k;this.o.push(x[k]+(x[k+1]-x[k])*f);t+=r}'
+    + 'this.t=t-n;this.p=c[n-1];this.q=x[n];'
+    + 'if(this.o.length>=640){const o=Int16Array.from(this.o,v=>Math.max(-1,Math.min(1,v))*32767);this.o=[];this.port.postMessage(o,[o.buffer])}return true}}'
+    + 'registerProcessor("voice-mic",P)';
+  function openMic(raw, onPcm){
+    // the model learned from untouched sound: first without the browser's own noise suppression
+    return navigator.mediaDevices.getUserMedia({ audio: raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : true }).then(function(stream){
+      var ctx;
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch(err){ stream.getTracks().forEach(function(t){ t.stop(); }); throw err; }
+      var mic = { stream: stream, ctx: ctx }, src = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+      return ctx.audioWorklet.addModule(src).then(function(){
+        URL.revokeObjectURL(src);
+        var node = new AudioWorkletNode(ctx, 'voice-mic');
+        node.port.onmessage = function(e){ if (!mic.closed) onPcm(e.data); };
+        ctx.createMediaStreamSource(stream).connect(node);
+        return ctx.state === 'suspended' ? ctx.resume() : null;
+      }).then(function(){ return mic; }, function(err){ closeMic(mic); throw err; });
+    });
+  }
+  function closeMic(mic){
+    if (!mic || mic.closed) return;
+    mic.closed = true;
+    mic.stream.getTracks().forEach(function(t){ t.stop(); });
+    mic.ctx.close();
+  }
+  function keepAwake(rec){
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function(l){ if (V.rec === rec) rec.lock = l; else l.release(); }).catch(function(){});
+  }
+  // back from a call or another app: the phone may have paused the sound and dropped the lock
+  document.addEventListener('visibilitychange', function(){
+    var rec = V.rec;
+    if (document.hidden || !rec || !rec.mic) return;
+    if (rec.mic.ctx.state !== 'running') rec.mic.ctx.resume().catch(function(){});
+    keepAwake(rec);
+  });
+  // leaving the page with something said and not placed asks first
+  window.addEventListener('beforeunload', function(e){ if (V.phase || V.segs.length){ e.preventDefault(); e.returnValue = ''; } });
+  function micError(err){
+    var n = err && err.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'اجازهٔ میکروفون داده نشد. از تنظیمات سایت در مرورگر روشنش کن.';
+    if (n === 'NotFoundError') return 'میکروفونی پیدا نشد.';
+    if (n === 'NotReadableError') return 'میکروفون دست برنامهٔ دیگری است.';
+    return 'میکروفون باز نشد: ' + (err && err.message || err);
+  }
+  function startRec(){
+    if (V.phase) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode){ V.err = 'این مرورگر ضبط صدا ندارد.'; draw(); return; }
+    V.phase = 'mic'; V.err = ''; V.sel = null;
+    var rec = V.rec = { chunks: [], n: 0, peak: 0, level: 0, sent: 0, waiting: false, words: [], open: [], raw: true, lang: V.lang };
+    draw();
+    engine(rec.lang).catch(function(err){ if (V.rec === rec){ V.err = errText(err); draw(); } });       // the download runs beside the recording
+    function onPcm(a){
+      if (V.rec !== rec) return;
+      var sum = 0;
+      for (var i = 0; i < a.length; i++){ var v = Math.abs(a[i]); if (v > rec.peak) rec.peak = v; sum += v * v; }
+      rec.level = Math.min(1, Math.sqrt(sum / a.length) / 6000);
+      rec.chunks.push(a); rec.n += a.length;
+      // two seconds of nothing: some devices only give sound with the browser's own processing
+      if (rec.raw && rec.n >= 2 * RATE && rec.peak < 30){
+        rec.raw = false;
+        closeMic(rec.mic);
+        openMic(false, onPcm).then(function(m){ if (V.rec === rec) rec.mic = m; else closeMic(m); }, function(err){ if (V.rec === rec){ V.err = micError(err); stopRec(); } });
+      }
+      pump();
+      drawTime();
+      if (rec.n >= MAX_MIC * RATE){ toast('ضبط به سقف ' + faNum(MAX_MIC / 60) + ' دقیقه رسید', 'clock'); stopRec(); }
+    }
+    openMic(true, onPcm).then(function(m){
+      if (V.rec !== rec){ closeMic(m); return; }
+      rec.mic = m;
+      V.phase = 'rec';
+      m.stream.getAudioTracks().forEach(function(t){ t.onended = function(){ if (V.rec === rec && rec.mic === m) stopRec(); }; });
+      keepAwake(rec);
+      draw();
+    }).catch(function(err){
+      if (V.rec !== rec) return;
+      V.rec = null; V.phase = ''; V.err = micError(err);
+      draw();
+    });
+  }
+  /** Live text: one piece at a time goes to the worker, so a slow phone falls behind in the text, never in the recording. */
+  function pump(){
+    var rec = V.rec;
+    if (!rec || !V.ready || rec.waiting || rec.sent >= rec.chunks.length) return;
+    if (V.live !== rec){ V.live = rec; V.worker.postMessage({ type: 'live', lang: rec.lang }); }
+    var part = joinPcm(rec.chunks.slice(rec.sent, rec.sent + 50));
+    rec.sent = Math.min(rec.chunks.length, rec.sent + 50);
+    rec.waiting = true;
+    V.worker.postMessage({ type: 'audio', pcm: part }, [part.buffer]);
+  }
+  function joinPcm(chunks){
+    var n = chunks.reduce(function(s, c){ return s + c.length; }, 0), a = new Int16Array(n), at = 0;
+    chunks.forEach(function(c){ a.set(c, at); at += c.length; });
+    return a;
+  }
+  function stopRec(){
+    var rec = V.rec;
+    if (!rec) return;
+    V.rec = null; V.phase = '';
+    closeMic(rec.mic);
+    if (rec.lock) rec.lock.release().catch(function(){});
+    if (rec.n < RATE * 0.3){ draw(); return; }
+    var seg = { pcm: joinPcm(rec.chunks), lang: rec.lang, words: null, draft: rec.words.concat(rec.open) };
+    V.segs.push(seg);
+    write(seg);
+  }
+
+  /* --- a recording or a file → text --- */
+  function unwritten(){ return V.segs.filter(function(s){ return !s.words; })[0]; }
+  function write(seg, inLang){
+    if (V.phase) return;
+    var id = ++V.job, lang = inLang || seg.lang;
+    V.phase = 'work'; V.err = ''; V.done = 0; V.now = seg; V.nowLang = lang; V.sel = null;
+    var started = engine(lang);
+    draw();
+    started.then(function(w){
+      if (V.job !== id) return;
+      var pcm = seg.pcm.slice();
+      w.postMessage({ type: 'file', id: id, pcm: pcm, lang: lang, bias: biasText(loadFixes()), score: BIAS }, [pcm.buffer]);
+    }).catch(function(err){
+      if (V.job !== id) return;
+      V.phase = ''; V.err = errText(err);
+      draw();
+    });
+  }
+  function onWorker(m){
+    if (m.type === 'live'){
+      var rec = V.rec;
+      if (!rec || V.live !== rec) return;
+      rec.waiting = false;
+      m.ev.forEach(function(e){
+        if (e.type === 'commit'){ rec.words = rec.words.concat(e.words); rec.open = []; }
+        else if (e.type === 'replace'){ rec.words = e.words; rec.open = []; }
+        else if (e.type === 'partial') rec.open = e.open.concat(e.tail);
+      });
+      drawText();
+      pump();
+    } else if (m.type === 'progress'){
+      if (m.id === V.job){ V.done = m.done; drawState(); }
+    } else if (m.type === 'done'){
+      if (m.id !== V.job) return;
+      V.phase = '';
+      V.now.words = applyFixes(m.words, loadFixes());
+      V.now.draft = null; V.now.edited = false; V.now.lang = V.nowLang;
+      var old = V.before;
+      V.before = null;
+      if (old && old.seg === V.now) toast('دوباره نوشته شد', 'refresh', { label: 'متن قبلی', run: function(){ old.seg.words = old.words; old.seg.lang = old.lang; old.seg.edited = true; V.sel = null; draw(); } }, 8000);
+      if (unwritten()){ write(unwritten()); return; }                        // one that failed before
+      if (!box || box.hidden){ restLater(); toast('متن ویس آماده است', 'mic', { label: 'دیدن', icon: 'eye', run: open }); }
+      draw();
+    } else if (m.type === 'error'){
+      if (m.during === 'audio' || m.during === 'live'){ V.live = null; return; }   // only the live text: the recording goes on
+      failed(m.text);
+    }
+  }
+  function readFile(file){
+    if (V.phase || !file) return;
+    if (file.size > 300e6){ V.err = 'این فایل خیلی بزرگ است.'; draw(); return; }
+    var id = ++V.job;
+    V.phase = 'work'; V.done = 0; V.err = ''; V.now = null;
+    draw();
+    var Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    file.arrayBuffer().then(function(buf){
+      var ctx = new Off(1, 1, RATE);                                      // decoding resamples to this context's rate
+      return new Promise(function(res, rej){ var p = ctx.decodeAudioData(buf, res, rej); if (p && p.catch) p.catch(rej); });
+    }).then(function(a){
+      if (V.job !== id) return;
+      V.phase = '';
+      if (a.duration > MAX_FILE){ V.err = 'فایل از ' + faNum(MAX_FILE / 60) + ' دقیقه بلندتر است.'; draw(); return; }
+      var chans = [], pcm = new Int16Array(a.length), i, c;
+      for (c = 0; c < a.numberOfChannels; c++) chans.push(a.getChannelData(c));
+      for (i = 0; i < pcm.length; i++){
+        var s = 0;
+        for (c = 0; c < chans.length; c++) s += chans[c][i];
+        pcm[i] = Math.max(-1, Math.min(1, s / chans.length)) * 32767;
+      }
+      var seg = { pcm: pcm, lang: V.lang, words: null };
+      V.segs.push(seg);
+      write(seg);
+    }).catch(function(){
+      if (V.job !== id) return;
+      V.phase = ''; V.err = 'این فایل صوتی خوانده نشد. شاید این مرورگر قالبش را نمی‌شناسد (آیفون‌های قدیمی ogg تلگرام را باز نمی‌کنند).';
+      draw();
+    });
+  }
+  function clear(){ stopPlay(); V.segs = []; V.sel = null; V.err = ''; }
+  function fullText(){ return V.segs.map(function(s){ return s.words ? wordsText(s.words) : ''; }).filter(Boolean).join('\n\n'); }
+
+  /* --- playing one place of a recording --- */
+  var player = null;
+  function stopPlay(){ if (player){ try { player.stop(); } catch(e){} player = null; } }
+  function play(seg, from, to){
+    stopPlay();
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    var ctx = V.out || (V.out = new Ctx());
+    if (ctx.state !== 'running') ctx.resume();
+    var a = Math.max(0, Math.floor((from - 0.25) * RATE)), b = Math.min(seg.pcm.length, Math.ceil((to + 0.3) * RATE));
+    if (b <= a) return;
+    var buf = ctx.createBuffer(1, b - a, RATE), d = buf.getChannelData(0);
+    for (var i = a; i < b; i++) d[i - a] = seg.pcm[i] / 32768;
+    player = ctx.createBufferSource();
+    player.buffer = buf; player.connect(ctx.destination); player.start();
+  }
+
+  /* --- the window --- */
+  var box = null;
+  function el(id){ return $(id); }
+  function build(){
+    box = document.createElement('div');
+    box.className = 'modal'; box.id = 'voiceModal'; box.hidden = true;
+    box.innerHTML = '<div class="modal-box vo-box" role="dialog" aria-modal="true" aria-labelledby="voTitle">'
+      + '<div class="modal-head"><span class="ph-title" id="voTitle">' + icon('mic') + 'ویس به متن</span>'
+      + '<button class="ib sm" type="button" data-vo="close" aria-label="بستن" style="margin-inline-start:auto">' + icon('x') + '</button></div>'
+      + '<div class="vo-body" dir="rtl">'
+      + '<div class="vo-row"><button type="button" class="btn-primary vo-rec" data-vo="rec" id="voRec"></button>'
+      + '<button type="button" class="btn-soft" data-vo="file" id="voFile">' + icon('folder') + 'فایل صوتی…</button>'
+      + '<input type="file" id="voInput" accept="audio/*,video/*,.ogg,.oga,.opus" hidden>'
+      + '<div class="seg" id="voLang" role="group" aria-label="زبان گفتار">' + Object.keys(LANGS).map(function(l){ return '<button type="button" data-vo-lang="' + l + '">' + LANGS[l] + '</button>'; }).join('') + '</div></div>'
+      + '<div class="vo-state" id="voState" aria-live="polite"></div>'
+      + '<div class="vo-text" id="voText"></div>'
+      + '<div class="vo-edit" id="voEdit" hidden></div>'
+      + '<div class="vo-words" id="voWords" hidden></div></div>'
+      + '<div class="modal-foot" id="voFoot"></div></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', onClick);
+    el('voInput').addEventListener('change', function(){ var f = this.files[0]; this.value = ''; readFile(f); });
+    box.addEventListener('keydown', function(e){
+      if (e.key !== 'Enter' || e.isComposing) return;
+      if (e.target.id === 'voWord'){ e.preventDefault(); saveWord(); }
+      else if (e.target.id === 'voNew'){ e.preventDefault(); addWord(); }
+    });
+  }
+  function open(){
+    if (!box) build();
+    if (window.innerWidth <= 760 && window.nbPhoneLeavePanel) window.nbPhoneLeavePanel();
+    clearTimeout(idleTimer);
+    box.hidden = false;
+    look();
+    draw();
+    el('voRec').focus({ preventScroll: true });                          // typing must not go into the note behind
+  }
+  function look(){ var l = V.lang; haveModel(l).then(function(h){ if (l === V.lang){ V.have = h; drawState(); drawWords(); } }); }
+  /** Closing never loses anything: a running recording ends and is written, and the text waits here. */
+  function close(){
+    if (!box) return;
+    stopPlay();
+    if (V.phase === 'mic'){ V.rec = null; V.phase = ''; }
+    stopRec();
+    box.hidden = true;
+    restLater();
+  }
+  function clock(sec){ sec = Math.floor(sec); return faNum(Math.floor(sec / 60)) + ':' + ('0' + sec % 60).slice(-2).replace(/\d/g, function(d){ return '۰۱۲۳۴۵۶۷۸۹'[d]; }); }
+  function mb(n){ return faNum(Math.round(n / 1e6)); }
+  function sizeAll(lang){ var f = filesOf(lang); return Object.keys(f).reduce(function(s, k){ return s + f[k].size; }, 0); }
+  function bar(part){ return '<progress max="1" value="' + part + '"></progress>'; }
+  function drawTime(){
+    var t = el('voTime'), l = el('voLevel');
+    if (!V.rec || !t) return;
+    t.textContent = clock(V.rec.n / RATE);
+    l.style.width = Math.round(V.rec.level * 100) + '%';
+  }
+  function drawState(){
+    if (!box) return;
+    var h = '', loading = V.eng && !V.ready, got = Object.keys(V.got).reduce(function(s, k){ return s + V.got[k]; }, 0);
+    var need = loading && !V.have
+      ? '<span>دانلود مدل ' + LANGS[V.engLang] + ': ' + mb(got) + ' از ' + mb(sizeAll(V.engLang)) + ' مگابایت</span>' + bar(Math.min(1, got / sizeAll(V.engLang)))
+      : loading ? '<span>آماده کردن مدل…</span>' : '';
+    if (V.err) h = '<p class="vo-err">' + escapeHtml(V.err) + '</p>';
+    if (!V.phase && unwritten()) h += (V.err ? '' : '<span>یک ضبط هنوز متن نشده.</span>') + '<button type="button" class="btn-soft" data-vo="again">' + icon('refresh') + 'دوباره</button>';
+    if (V.phase === 'mic') h += '<span>منتظر اجازهٔ میکروفون…</span>' + need;
+    else if (V.phase === 'rec') h += '<b class="vo-time" id="voTime"></b><span class="vo-level"><i id="voLevel"></i></span>' + need;
+    else if (V.phase === 'work') h += need || '<span>در حال نوشتن…</span>' + bar(V.done || 0);
+    else if (!V.err && !V.segs.length) h += '<p>' + (V.have ? 'مدل ' + LANGS[V.lang] + ' روی همین مرورگر هست؛ بی‌اینترنت هم کار می‌کند.' : 'بار اول مدل ' + LANGS[V.lang] + ' دانلود می‌شود (' + mb(sizeAll(V.lang)) + ' مگابایت) و روی همین مرورگر می‌ماند.') + ' صدا از دستگاهت بیرون نمی‌رود.</p>';
+    else if (V.notKept && V.ready) h += '<p>مرورگر جا نداد مدل بماند؛ دفعهٔ بعد دوباره دانلود می‌شود.</p>';
+    el('voState').innerHTML = h;
+    drawTime();
+  }
+  function wordHtml(w, s, i){
+    if (isBreak(w)) return '\n';
+    var on = V.sel && V.sel.s === s && i >= V.sel.i && i <= V.sel.j;
+    return '<span class="vo-w' + (on ? ' on' : '') + (w.heard ? ' fixed' : '') + '" data-s="' + s + '" data-i="' + i + '"' + (w.heard ? ' title="شنیده شده بود: ' + escapeHtml(w.heard).replace(/"/g, '&quot;') + '"' : '') + '>' + escapeHtml(w.text) + '</span>';
+  }
+  function drawText(){
+    if (!box) return;
+    var t = el('voText'), end = t.scrollTop + t.clientHeight >= t.scrollHeight - 30;
+    var h = V.segs.map(function(seg, s){
+      if (!seg.words) return seg.draft && seg.draft.length ? '<p dir="auto" class="vo-soft">' + escapeHtml(wordsText(seg.draft)) + '</p>' : '';
+      if (!seg.words.length) return '<p class="vo-soft">حرفی شنیده نشد. اگر زبانش ' + LANGS[seg.lang] + ' نبود، زبان را از بالا عوض کن و «دوباره» را بزن.</p>';
+      return '<p dir="auto">' + seg.words.map(function(w, i){
+        var prev = seg.words[i - 1];
+        return (prev && !w.join && !isBreak(prev) && !isBreak(w) ? ' ' : '') + wordHtml(w, s, i);
+      }).join('') + '</p>';
+    }).join('');
+    if (V.rec) h += '<p dir="auto">' + escapeHtml(wordsText(V.rec.words)) + ' <span class="vo-soft">' + escapeHtml(wordsText(V.rec.open)) + '</span></p>';
+    t.innerHTML = h;
+    t.hidden = !h;
+    if (V.rec && end) t.scrollTop = t.scrollHeight;
+  }
+  function selected(){
+    var seg = V.sel && V.segs[V.sel.s];
+    return seg && seg.words && seg.words[V.sel.j] ? { seg: seg, words: seg.words.slice(V.sel.i, V.sel.j + 1), next: seg.words[V.sel.j + 1] } : null;
+  }
+  function drawEdit(){
+    var e = el('voEdit'), x = V.phase ? null : selected();
+    e.hidden = !x;
+    if (!x){ e.innerHTML = ''; return; }
+    var text = wordsText(x.words), heard = wordsText(x.words.map(function(w){ return { text: w.heard || w.text, join: w.join }; }));
+    // a short everyday word («که», «از») fixed once is mostly about this sentence, not about every other one
+    var t = currentTab(), note = t && t.nb && window.mizkarNotebook.files[t.nb];
+    var learnIt = (x.words.length > 1 || wordKey(heard).length > 3) && !(note && note.enc);      // nothing of a secret note is remembered unasked
+    e.innerHTML = '<div class="vo-row"><button type="button" class="btn-soft vo-ic" data-vo="play" aria-label="پخش همین تکه" title="پخش همین تکه">' + icon('play') + '</button>'
+      + '<input class="nb-input" id="voWord" dir="auto" autocomplete="off" aria-label="درست این کلمه" value="' + escapeHtml(text).replace(/"/g, '&quot;') + '">'
+      + '<button type="button" class="btn-primary" data-vo="save">ثبت</button></div>'
+      + '<div class="vo-row vo-sub"><label><input type="checkbox" id="voLearn"' + (learnIt ? ' checked' : '') + '> از این به بعد خودش درست بنویسد</label>'
+      + (x.next && !isBreak(x.next) ? '<button type="button" class="vo-link" data-vo="wider">+ کلمهٔ بعدی</button>' : '')
+      + (heard !== text ? '<span class="vo-soft">شنیده بود: ' + escapeHtml(heard) + '</span>' : '') + '</div>';
+  }
+  function drawWords(){
+    var w = el('voWords');
+    w.hidden = !V.panel;
+    if (!V.panel) return;
+    var list = loadFixes();
+    w.innerHTML = '<div class="vo-row"><input class="nb-input" id="voNew" dir="auto" autocomplete="off" placeholder="اسم یا اصطلاح تازه، مثلاً دفترچه" aria-label="کلمهٔ تازه"><button type="button" class="btn-soft" data-vo="add">' + icon('plus') + 'افزودن</button></div>'
+      + (list.length ? '<ul>' + list.map(function(f, i){
+        return '<li><span>' + (f.from ? '<s>' + escapeHtml(f.heard || f.from) + '</s> ← ' : '') + '<b>' + escapeHtml(f.to) + '</b></span><button type="button" class="ib sm" data-vo="forget" data-i="' + i + '" aria-label="برداشتن">' + icon('x') + '</button></li>';
+      }).join('') + '</ul>' : '<p class="vo-soft">هنوز کلمه‌ای نیست. هر کلمه‌ای که در متن درست کنی اینجا می‌آید.</p>')
+      + (V.have && !V.phase ? '<button type="button" class="vo-link" data-vo="drop">حذف مدل‌ها از این مرورگر</button>' : '');
+  }
+  function draw(){
+    if (!box) return;
+    var busy = !!V.phase, last = V.segs[V.segs.length - 1], text = busy ? '' : fullText();
+    var rec = el('voRec'), on = V.phase === 'rec';
+    rec.innerHTML = icon(on ? 'stop' : 'mic') + (on ? 'پایان' : V.segs.length ? 'ادامهٔ ضبط' : 'ضبط');
+    rec.classList.toggle('on', on);
+    rec.disabled = busy && !on;
+    el('voFile').disabled = busy;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-vo-lang]'), function(b){
+      b.setAttribute('aria-pressed', String(b.dataset.voLang === V.lang));
+      b.classList.toggle('on', b.dataset.voLang === V.lang);
+      b.disabled = busy;
+    });
+    drawState(); drawText(); drawEdit(); drawWords();
+    var place = canInsert();
+    el('voFoot').innerHTML = (text && place ? '<button type="button" class="btn-primary" data-vo="insert">' + icon('check') + place + '</button>' : '')
+      + (text ? '<button type="button" class="' + (place ? 'btn-soft' : 'btn-primary') + '" data-vo="quick">ثبت سریع…</button><button type="button" class="btn-soft" data-vo="copy">' + icon('copy') + 'کپی</button>' : '')
+      + (!busy && last && last.words && last.lang !== V.lang ? '<button type="button" class="btn-soft" data-vo="other">' + icon('refresh') + 'دوباره به ' + LANGS[V.lang] + '</button>' : '')
+      + (!busy && V.segs.length ? '<button type="button" class="btn-soft" data-vo="clear">پاک کردن</button>' : '')
+      + '<button type="button" class="btn-soft" data-vo="words" aria-expanded="' + V.panel + '">کلمه‌های من</button>';
+  }
+
+  /* --- correcting --- */
+  function saveWord(){
+    var x = selected();
+    if (!x) return;
+    var to = el('voWord').value.trim(), was = wordsText(x.words), sel = V.sel;
+    if (to === was){ V.sel = null; draw(); return; }
+    var heard = wordsText(x.words.map(function(w){ return { text: w.heard || w.text, join: w.join }; }));
+    x.seg.words = mergeWords(x.seg.words, sel.i, sel.j, to, false);
+    x.seg.edited = true;
+    V.sel = null;
+    if (to && el('voLearn').checked && parts(to).core){
+      learn(heard, to);
+      // the same mistake elsewhere in this text is fixed as well
+      var list = loadFixes().filter(function(f){ return f.from === wordKey(heard); }), n = 0;
+      V.segs.forEach(function(s){
+        if (!s.words) return;
+        var before = s.words.filter(function(w){ return w.auto; }).length;
+        s.words = applyFixes(s.words, list);
+        n += s.words.filter(function(w){ return w.auto; }).length - before;
+      });
+      toast('یاد گرفتم: ' + parts(to).core + (n > 0 ? ' — ' + faNum(n) + ' جای دیگر هم درست شد' : ''), 'check');
+    }
+    draw();
+  }
+  function addWord(){
+    var v = el('voNew').value.trim();
+    if (!parts(v).core) return;
+    learn('', v);
+    drawWords();
+    el('voNew').focus();
+  }
+
+  /* --- where the text goes --- */
+  /** The label of the insert button, or '' when the page in front cannot take the text (home, a locked or held note). */
+  function canInsert(){
+    var t = currentTab();
+    if (!t || ta.readOnly) return '';
+    return t.nb ? 'درج در یادداشت' : ta.value.trim() ? 'درج در همین متن' : '';
+  }
+  function insert(){
+    var text = fullText();
+    if (!text) return;
+    if (!canInsert()){ toast('این یادداشت الان ویرایش نمی‌شود — متن همین‌جا ماند', 'x'); draw(); return; }
+    var v = ta.value, typing = state.view !== 'preview' || document.body.classList.contains('drawer-open');
+    var from = typing ? ta.selectionStart : v.length, to = typing ? ta.selectionEnd : v.length, put;
+    if (typing) put = (from && !/\s/.test(v[from - 1]) ? ' ' : '') + text + (to < v.length && !/\s/.test(v[to]) ? ' ' : '');
+    else put = (!v.trim() ? '' : /\n\n$/.test(v) ? '' : /\n$/.test(v) ? '\n' : '\n\n') + text + '\n';
+    clear();
+    close();
+    applyEdit({ from: from, to: to, text: put, selStart: from + put.length, selEnd: from + put.length });
+    toast(typing ? 'متن ویس درج شد' : 'متن ویس به آخر یادداشت رفت', 'check');
+  }
+
+  function onClick(e){
+    var w = e.target.closest('.vo-w');
+    if (w && !V.phase){
+      V.sel = { s: +w.dataset.s, i: +w.dataset.i, j: +w.dataset.i };
+      drawText(); drawEdit();
+      var x = selected();
+      if (x) play(x.seg, x.words[0].start, x.words[x.words.length - 1].end);
+      el('voEdit').scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    var lang = e.target.closest('[data-vo-lang]');
+    if (lang){ V.lang = lang.dataset.voLang; storeSet(LANG_KEY, V.lang); look(); draw(); return; }
+    var b = e.target.closest('[data-vo]');
+    if (!b) return;
+    var last = V.segs[V.segs.length - 1], sel;
+    switch (b.dataset.vo){
+      case 'close': close(); break;
+      case 'rec': if (V.phase === 'rec') stopRec(); else startRec(); break;
+      case 'file': el('voInput').click(); break;
+      case 'again': if (unwritten()) write(unwritten()); break;
+      case 'other':
+        if (last.edited) V.before = { seg: last, words: last.words, lang: last.lang };        // the corrections can come back
+        write(last, V.lang); break;
+      case 'play': sel = selected(); if (sel) play(sel.seg, sel.words[0].start, sel.words[sel.words.length - 1].end); break;
+      case 'wider':
+        V.sel.j++;
+        drawText(); drawEdit();
+        break;
+      case 'save': saveWord(); break;
+      case 'words': V.panel = !V.panel; draw(); break;
+      case 'add': addWord(); break;
+      case 'forget':
+        var list = loadFixes(); list.splice(+b.dataset.i, 1); saveFixes(list); drawWords(); break;
+      case 'drop':
+        stopEngine();
+        if (window.caches) caches.delete(VOICE_CACHE).then(function(){ V.have = false; draw(); toast('مدل‌ها از این مرورگر پاک شد', 'trash'); });
+        break;
+      case 'clear':
+        var was = V.segs;
+        clear(); draw();
+        toast('پاک شد', 'trash', { label: 'بازگشت', run: function(){ V.segs = was.concat(V.segs); draw(); } }, 8000);
+        break;
+      case 'copy': copyToClipboard('', fullText()).then(function(ok){ toast(ok ? 'کپی شد' : 'کپی نشد', ok ? 'copy' : 'x'); }); break;
+      case 'insert': insert(); break;
+      case 'quick':
+        var text = fullText();
+        close();
+        window.mizkarNotebook.ui.quick(text, clear);
+        break;
+    }
+  }
+
+  window.mizkarVoice = {
+    /** Something said is not in a note yet: the page must not reload itself. */
+    pending: function(){ return !!V.phase || V.segs.length > 0; },
+    open: open, close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
+    pure: { wordKey: wordKey, wordsText: wordsText, applyFixes: applyFixes, mergeWords: mergeWords, biasText: biasText },
+    learn: learn, fixes: loadFixes
+  };
 })();
 
   /* --- init --- */

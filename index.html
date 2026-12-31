@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl" data-skin="m3">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2.76">
+<meta name="app-version" content="2.77">
 <script>if(/Android/i.test(navigator.userAgent))document.documentElement.classList.add('nb-android')</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -77,6 +77,9 @@
   <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
   <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.2 11.2A3.9 3.9 0 0 0 7 19z"/><path d="M12 12.5v5M9.8 15.6 12 17.8l2.2-2.2"/></symbol>
 </svg>
@@ -192,6 +195,7 @@
         <div class="pop tblpick" id="popTable"><div class="tp-grid" id="tpGrid"></div><div class="tp-size" id="tpSize">اندازهٔ جدول را انتخاب کنید</div></div>
       </span>
       <button type="button" class="mdb" data-md="hr" title="خط جداکننده" aria-label="خط جداکننده"><span class="mdt">―</span></button>
+      <button type="button" class="mdb mdb-pri" data-action="voice" title="ویس به متن" aria-label="ویس به متن"><svg class="i"><use href="#i-mic"/></svg></button>
       <button type="button" class="mdb mdb-more" aria-label="ابزارهای بیشتر" aria-expanded="false" title="ابزارهای بیشتر"><span class="mdt">⋯</span></button>
     </div>
     <textarea id="input" dir="rtl" spellcheck="false" placeholder="متن خود را اینجا بچسبانید…" aria-label="ورودی"></textarea>

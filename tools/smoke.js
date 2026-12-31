@@ -664,7 +664,7 @@ win.addEventListener('error', (e) => { bootError = e.message; });
 
   // ---- editing on a phone ----
   const mdb = doc.getElementById('mdBar');
-  ok('نوار قالب بندی: شش ابزار پرکاربرد علامت خورده اند و «⋯» هست', mdb.querySelectorAll('.mdb-pri').length === 6 && !!mdb.querySelector('.mdb-more'));
+  ok('نوار قالب بندی: هفت ابزار پرکاربرد علامت خورده اند و «⋯» هست', mdb.querySelectorAll('.mdb-pri').length === 7 && !!mdb.querySelector('.mdb-more'));
   mdb.querySelector('.mdb-more').click();
   ok('«⋯» بقیه را باز می کند و دوباره می بندد', mdb.classList.contains('mdbar-all') && (mdb.querySelector('.mdb-more').click(), !mdb.classList.contains('mdbar-all')));
   ok('نوار «تمام» روی کیبورد دیگر نیست؛ چشم بالا ویرایش را تمام می کند', !/ipDone/.test(app) && /<use href="#i-eye"\/><\/svg>'\s*\n\s*: '<svg class="i"><use href="#i-pen"/.test(app) && !/<span>تمام<\/span>'\s*\n\s*: '<svg class="i"><use href="#i-pen"/.test(app));
@@ -2011,6 +2011,56 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     const st = [...shared.get('notes').values()].map((r) => (r.files || []).find((f) => f.path === X)).find(Boolean);
     ok('دو پنجره کنار هم، تایپ در یکی و کلیک در دیگری: خط پنجرهٔ اول نرفت', /bank/.test(st.text) && /lunch/.test(st.text) && /bank/.test(taB.value), st.text);
     A.close(); B.close();
+  }
+  { // «ویس به متن»: the words, the remembered corrections and where the text goes (the engine itself needs a real browser)
+    const d = makeDom('https://example.test/mizkar/'); await sleep(1200);
+    const W = d.window, vo = W.mizkarVoice, P = vo.pure, doc = W.document, st = vo.state();
+    const words = (s) => s.split(' ').map((t, i) => ({ text: t, start: i, end: i + 0.8 }));
+    ok('ویس: چسباندن کلمه‌ها با سطر تازه و کلمهٔ چسبیده', P.wordsText([{ text: 'سلام' }, { text: '\n\n', join: true }, { text: 'خوبی' }, { text: '؟', join: true }]) === 'سلام\n\nخوبی؟');
+    ok('ویس: کلید کلمه بی نیم‌فاصله، حرف عربی و نشانه', P.wordKey('«مي\u200cشود»،') === 'میشود' && P.wordKey('GitLab.') === 'gitlab');
+    const fx = [{ from: 'پارکس', to: 'پارک' }, { from: 'پارکس اورک', to: 'پارک سئورک' }, { from: 'زمینهای', to: 'زمین\u200cهای' }];
+    ok('ویس: اصلاح بلندتر برنده است و نشانه‌ها می‌مانند', P.wordsText(P.applyFixes(words('آقای پارکس اورک، در زمینهای پارکس.'), fx)) === 'آقای پارک سئورک، در زمین\u200cهای پارک.');
+    ok('ویس: کلمهٔ سالم دست نمی‌خورد', P.wordsText(P.applyFixes(words('پارکسون رفت'), fx)) === 'پارکسون رفت');
+    ok('ویس: اصلاح از روی سطر تازه رد نمی‌شود', P.applyFixes([{ text: 'پارکس' }, { text: '\n', join: true }, { text: 'اورک' }], fx)[0].text === 'پارک');
+    vo.learn('سی', 'C++'); vo.learn('دات نت', '.NET'); vo.learn('مثلا', 'مثلاً،'); vo.learn('پنجاه درصد', '۵۰٪');
+    ok('ویس: «C++»، «.NET»، «مثلاً» و «۵۰٪» همان‌طور که نوشته شد می‌مانند', P.wordsText(P.applyFixes(words('مثلا سی، دات نت و پنجاه درصد.'), vo.fixes())) === 'مثلاً C++، .NET و ۵۰٪.', vo.fixes());
+    ok('ویس: اصلاح دوکلمه‌ای از نقطه رد نمی‌شود', P.wordsText(P.applyFixes(words('دات. نت'), vo.fixes())) === 'دات. نت');
+    W.localStorage.removeItem('mz2-voice-words');
+    vo.open(); await sleep(50);
+    const box = doc.getElementById('voiceModal'), tap = (q) => box.querySelector(q).dispatchEvent(new W.MouseEvent('click', { bubbles: true }));
+    st.segs = [{ pcm: new W.Int16Array(0), lang: 'fa', words: words('در لاس کانیگاس و باز کانیگاس بود') }];
+    tap('[data-vo-lang="fa"]');
+    ok('ویس: متن درج‌نشده جلوی تازه شدن خودکار صفحه را می‌گیرد', vo.pending() === true);
+    tap('.vo-w[data-i="2"]');
+    ok('ویس: با زدن کلمه، جای اصلاحش باز می‌شود', !doc.getElementById('voEdit').hidden && doc.getElementById('voWord').value === 'کانیگاس');
+    doc.getElementById('voWord').value = 'کانیتاس'; tap('[data-vo="save"]');
+    ok('ویس: اصلاح به همهٔ جاهای همان کلمه می‌رسد و یاد گرفته می‌شود', P.wordsText(st.segs[0].words) === 'در لاس کانیتاس و باز کانیتاس بود' && vo.fixes()[0].to === 'کانیتاس' && P.biasText(vo.fixes()) === 'کانیتاس', vo.fixes());
+    tap('.vo-w[data-i="2"]'); doc.getElementById('voWord').value = 'کانیگاس'; tap('[data-vo="save"]');
+    ok('ویس: برگرداندن کلمه به شنیده‌شده، قاعده را برمی‌دارد', vo.fixes().length === 0, vo.fixes());
+    ok('ویس: روی صفحهٔ خانه دکمهٔ درج نیست، ثبت سریع هست', !box.querySelector('[data-vo="insert"]') && !!box.querySelector('[data-vo="quick"]'));
+    tap('[data-vo="quick"]'); W.document.querySelector('#nbMini [data-nb-mini-close]').click();
+    ok('ویس: انصراف از ثبت سریع متن را نگه می‌دارد', st.segs.length === 1 && vo.pending());
+    vo.open(); st.segs.push({ pcm: new W.Int16Array(0), lang: 'fa', words: null }); tap('[data-vo-lang="fa"]');
+    ok('ویس: ضبطی که متن نشده دکمهٔ «دوباره» دارد، بی خطا هم', !!box.querySelector('[data-vo="again"]'));
+    st.segs.pop();
+    { let stopped = 0; st.phase = 'rec'; st.rec = { chunks: [], n: 0, words: [], open: [], mic: { stream: { getTracks: () => [{ stop: () => stopped++ }] }, ctx: { close(){} } } };
+      box.dispatchEvent(new W.MouseEvent('click', { bubbles: true }));
+      ok('ویس: زدن بیرون پنجره میکروفون را خاموش می‌کند', stopped === 1 && !st.rec && !vo.shown(), stopped); }
+    vo.open(); tap('[data-vo="clear"]');
+    ok('ویس: پاک کردن', st.segs.length === 0 && !vo.pending());
+    W.document.querySelector('.toast-act').click();
+    ok('ویس: بازگشت از پاک کردن', st.segs.length === 1);
+    W.mizkarNotebook.ui.write('n/voice.md', '# v\n'); W.mizkarNotebook.ui.open('n/voice.md'); await sleep(200);
+    const ta2 = doc.getElementById('input');
+    vo.open(); ta2.readOnly = true; tap('[data-vo-lang="fa"]');
+    ok('ویس: یادداشت فقط خواندنی دکمهٔ درج ندارد', !box.querySelector('[data-vo="insert"]'));
+    ta2.readOnly = false; tap('[data-vo-lang="fa"]'); ta2.readOnly = true; tap('[data-vo="insert"]');
+    ok('ویس: قفل شدن یادداشت لحظهٔ درج، متن را نگه می‌دارد', vo.shown() && st.segs.length === 1 && !/کانی/.test(ta2.value));
+    ta2.readOnly = false; tap('[data-vo-lang="fa"]'); tap('[data-vo="insert"]'); await sleep(300);
+    ok('ویس: متن به آخر یادداشت می‌رود و در دفترچه ذخیره می‌شود', /^# v\n\nدر لاس کانیگاس و باز کانیتاس بود\n$/.test(ta2.value) && !vo.shown() && !vo.pending() && /کانیتاس/.test(W.mizkarNotebook.ui.files()['n/voice.md'].text), ta2.value);
+    const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    ok('ویس: موتور در حافظهٔ نسخه‌ای sw نمی‌رود', /vendor\\\/voice/.test(sw) && !/ASSETS = [^\n]*voice/.test(sw));
+    W.close();
   }
   console.log(`\n${fail === 0 ? 'ALL GOOD' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
   win.close();
