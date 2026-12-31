@@ -18619,19 +18619,39 @@ function nbCommitMessage(list){
     if (auto) made.auto = true;
     return words.slice(0, i).concat(text ? [made] : [], words.slice(j + 1));
   }
+  /* The English letters as they are said in Persian, and as the model may spell them («پی بی اس», «پی‌بی‌ایس», «P B S»). */
+  var LETTERS = { a: 'ای|آ|ا', b: 'بی', c: 'سی', d: 'دی', e: 'ایی|ای|ئی', f: 'اف|ایف', g: 'جی', h: 'اچ|ایچ|هاش', i: 'آی|ای', j: 'جی', k: 'کی|کا', l: 'ال|ایل', m: 'ام|ایم',
+    n: 'ان|این', o: 'او|اُ', p: 'پی', q: 'کیو', r: 'آر|ار', s: 'اس|ایس|یس', t: 'تی', u: 'یو', v: 'وی', w: 'دبلیو|دابلیو|دبلیوو', x: 'ایکس|اکس', y: 'وای', z: 'زد|زی' };
+  /** What saying a short English word letter by letter sounds like, without spaces; null for anything else. */
+  function spelled(text, least){
+    if (!/^[A-Za-z]+$/.test(text) || text.length < least || text.length > 6) return null;
+    return new RegExp('^' + text.toLowerCase().split('').map(function(c){ return '(?:' + LETTERS[c] + '|' + c + ')'; }).join('') + '$');
+  }
+  function squeeze(key){ return key.replace(/ /g, ''); }
   /** The remembered corrections on what was heard; the longest one wins («پارکس اورک» before «پارکس»). */
   function applyFixes(words, fixes){
-    var map = {}, most = 0;
+    var map = {}, loose = {}, letters = [], most = 0;
     fixes.forEach(function(f){
+      var by = spelled(f.to, 3);                                           // two letters are too often plain words («او کی»)
+      if (by){ letters.push({ by: by, to: f.to }); most = Math.max(most, f.to.length); }
       if (!f.from || map['k' + f.from]) return;
       map['k' + f.from] = f.to;
-      most = Math.max(most, f.from.split(' ').length);
+      var n = f.from.split(' ').length;
+      // the spaces are the model's guess: «پی بی اس» is also «پی‌بی‌اس». One Persian word is not looked for in pieces («مادر», «ما در»)
+      if (n > 1 || /[A-Za-z]/.test(f.to)){ loose['k' + squeeze(f.from)] = f.to; if (f.from.length > 3) n = Math.max(n, 4); }
+      most = Math.max(most, n);
     });
+    function known(key){
+      var one = squeeze(key), to = map['k' + key];
+      if (to === undefined) to = loose['k' + one];
+      if (to === undefined && (key !== one || !/^[a-z]+$/.test(one))) letters.some(function(l){ if (l.by.test(one)) to = l.to; return to !== undefined; });
+      return to;
+    }
     for (var i = 0; i < words.length; i++){
       for (var n = Math.min(most, words.length - i); n > 0; n--){
         var run = words.slice(i, i + n);
         if (run.some(function(w, k){ var p = parts(w.text); return isBreak(w) || !p.core || (k && p.pre) || (k < n - 1 && p.post); })) continue;   // not across a stop
-        var to = map['k' + wordKey(run.map(function(w){ return w.text; }).join(' '))];
+        var to = known(wordKey(run.map(function(w){ return w.text; }).join(' ')));
         if (to === undefined) continue;
         var a = parts(run[0].text), z = parts(run[n - 1].text), text = a.pre + to + z.post;
         if (text !== wordsText(run)) words = mergeWords(words, i, i + n - 1, text, true);
@@ -19333,6 +19353,12 @@ function nbCommitMessage(list){
       + '<div class="modal-foot" id="voFoot"></div></div>';
     document.body.appendChild(box);
     box.addEventListener('click', onClick);
+    // «پی» alone is too short to be remembered unasked, but an English word written for it is meant for good
+    box.addEventListener('input', function(e){
+      var c = el('voLearn');
+      if (e.target === c) c.dataset.mine = '1';
+      else if (e.target.id === 'voWord' && c && !c.dataset.mine && !c.dataset.secret && /[A-Za-z]{2}/.test(e.target.value)) c.checked = true;
+    });
     el('voInput').addEventListener('change', function(){ var f = this.files[0]; this.value = ''; readFile(f); });
     box.addEventListener('keydown', function(e){
       if (e.key === 'Enter' && !e.isComposing && e.target.id === 'voWord'){ e.preventDefault(); saveWord(); }
@@ -19428,11 +19454,11 @@ function nbCommitMessage(list){
     var text = wordsText(x.words), heard = wordsText(x.words.map(function(w){ return { text: w.heard || w.text, join: w.join }; }));
     // a short everyday word («که», «از») fixed once is mostly about this sentence, not about every other one
     var t = currentTab(), note = t && t.nb && window.mizkarNotebook.files[t.nb];
-    var learnIt = (x.words.length > 1 || wordKey(heard).length > 3) && !(note && note.enc);      // nothing of a secret note is remembered unasked
+    var secret = !!(note && note.enc), learnIt = (x.words.length > 1 || wordKey(heard).length > 3) && !secret;      // nothing of a secret note is remembered unasked
     e.innerHTML = '<div class="vo-row"><button type="button" class="btn-soft vo-ic" data-vo="play" aria-label="پخش همین تکه" title="پخش همین تکه">' + icon('play') + '</button>'
       + '<input class="nb-input" id="voWord" dir="auto" autocomplete="off" aria-label="درست این کلمه" value="' + escapeHtml(text).replace(/"/g, '&quot;') + '">'
       + '<button type="button" class="btn-primary" data-vo="save">ثبت</button></div>'
-      + '<div class="vo-row vo-sub"><label><input type="checkbox" id="voLearn"' + (learnIt ? ' checked' : '') + '> از این به بعد خودش درست بنویسد</label>'
+      + '<div class="vo-row vo-sub"><label><input type="checkbox" id="voLearn"' + (learnIt ? ' checked' : '') + (secret ? ' data-secret="1"' : '') + '> از این به بعد خودش درست بنویسد</label>'
       + (x.next && !isBreak(x.next) ? '<button type="button" class="vo-link" data-vo="wider">+ کلمهٔ بعدی</button>' : '')
       + (heard !== text ? '<span class="vo-soft">شنیده بود: ' + escapeHtml(heard) + '</span>' : '') + '</div>';
   }
@@ -19473,7 +19499,7 @@ function nbCommitMessage(list){
     setBox.className = 'nb-set-app vo-set';
     setBox.innerHTML = '<p class="nb-mini-text">جایی از متن بزن و بعد میکروفون را؛ هرچه بگویی همان‌جا نوشته می‌شود.</p>'
       + '<div class="nb-field"><label>زبان گفتار</label><div class="seg nb-seg">' + Object.keys(LANGS).map(function(l){ return '<button type="button" data-vo-lang="' + l + '" aria-pressed="' + (l === V.lang) + '">' + LANGS[l] + '</button>'; }).join('') + '</div></div>'
-      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان.</p><div class="vo-words"></div>';
+      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان. مخفف انگلیسی را هم همین‌طور: «PBS» را که اضافه کنی، «پی بی اس» را PBS می‌نویسد.</p><div class="vo-words"></div>';
     setBox.addEventListener('click', function(e){
       var lang = e.target.closest('[data-vo-lang]');
       if (lang && !V.phase){
@@ -19515,11 +19541,23 @@ function nbCommitMessage(list){
   }
 
   /* --- correcting --- */
+  /** The words around the pressed one that together spell `to`; null when they do not. */
+  function spelledAround(words, sel, to){
+    var by = spelled(parts(to).core, 2);
+    if (!by) return null;
+    for (var i = Math.max(0, sel.j - 6); i <= sel.i; i++) for (var j = Math.min(words.length - 1, i + 6); j >= sel.j; j--){
+      var run = words.slice(i, j + 1);
+      if (j > i && !run.some(isBreak) && by.test(squeeze(wordKey(wordsText(run.map(function(w){ return { text: w.heard || w.text, join: w.join }; })))))) return { s: sel.s, i: i, j: j };
+    }
+    return null;
+  }
   function saveWord(){
     var x = selected();
     if (!x) return;
     var to = el('voWord').value.trim(), was = wordsText(x.words), sel = V.sel;
     if (to === was){ V.sel = null; draw(); return; }
+    var all = spelledAround(x.seg.words, sel, to);                         // «پی» pressed, «PBS» written: «بی اس» after it goes as well
+    if (all){ sel = all; x.words = x.seg.words.slice(sel.i, sel.j + 1); }
     var heard = wordsText(x.words.map(function(w){ return { text: w.heard || w.text, join: w.join }; }));
     x.seg.words = mergeWords(x.seg.words, sel.i, sel.j, to, false);
     x.seg.edited = true;
@@ -19527,7 +19565,7 @@ function nbCommitMessage(list){
     if (to && el('voLearn').checked && parts(to).core){
       learn(heard, to);
       // the same mistake elsewhere in this text is fixed as well
-      var list = loadFixes().filter(function(f){ return f.from === wordKey(heard); }), n = 0;
+      var list = loadFixes().filter(function(f){ return f.from === wordKey(heard) || f.to === parts(to).core; }), n = 0;
       shown().forEach(function(s){
         if (!s.words) return;
         var before = s.words.filter(function(w){ return w.auto; }).length;

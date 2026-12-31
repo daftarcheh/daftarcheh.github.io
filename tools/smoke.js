@@ -2025,6 +2025,12 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     vo.learn('سی', 'C++'); vo.learn('دات نت', '.NET'); vo.learn('مثلا', 'مثلاً،'); vo.learn('پنجاه درصد', '۵۰٪');
     ok('ویس: «C++»، «.NET»، «مثلاً» و «۵۰٪» همان‌طور که نوشته شد می‌مانند', P.wordsText(P.applyFixes(words('مثلا سی، دات نت و پنجاه درصد.'), vo.fixes())) === 'مثلاً C++، .NET و ۵۰٪.', vo.fixes());
     ok('ویس: اصلاح دوکلمه‌ای از نقطه رد نمی‌شود', P.wordsText(P.applyFixes(words('دات. نت'), vo.fixes())) === 'دات. نت');
+    W.localStorage.removeItem('mz2-voice-words'); vo.learn('پی بی اس', 'pbs'); vo.learn('مادر', 'مامان');
+    { const f = (s) => P.wordsText(P.applyFixes(words(s), vo.fixes()));
+      ok('ویس: مخفف انگلیسی با هر فاصله و املایی شناخته می‌شود', ['پی بی اس', 'پی\u200cبی\u200cاس', 'پی\u200cبی اس', 'پیبیاس', 'پی بی ایس', 'P B S'].every((s) => f('بکاپ ' + s + '، رو بگیر') === 'بکاپ pbs، رو بگیر'), f('بکاپ پی\u200cبی\u200cاس، رو بگیر'));
+      ok('ویس: و کلمه‌های معمولی دست نمی‌خورند', f('ما در خانه پی کار بی کاری') === 'ما در خانه پی کار بی کاری' && f('مادر آمد') === 'مامان آمد', f('ما در خانه پی کار بی کاری')); }
+    W.localStorage.removeItem('mz2-voice-words'); vo.learn('', 'PBS'); vo.learn('', 'OK');
+    ok('ویس: مخففی که فقط در فهرست اضافه شده هم نوشته می‌شود', P.wordsText(P.applyFixes(words('با پی بی اس او کی آمد'), vo.fixes())) === 'با PBS او کی آمد');
     W.localStorage.removeItem('mz2-voice-words');
     ok('ویس: دکمهٔ مجزا، کنار «ویرایش» و روی گوشی بالای نوار پایین', !!doc.querySelector('.ui-near > .ui-edit + .ui-voice[data-action="voice"]') && !!doc.querySelector('body > #voFab[data-action="voice"]'));
     doc.getElementById('voFab').click();
@@ -2040,6 +2046,10 @@ win.addEventListener('error', (e) => { bootError = e.message; });
     ok('ویس: اصلاح به همهٔ جاهای همان کلمه می‌رسد و یاد گرفته می‌شود', P.wordsText(st.segs[0].words) === 'در لاس کانیتاس و باز کانیتاس بود' && vo.fixes()[0].to === 'کانیتاس' && P.biasText(vo.fixes()) === 'کانیتاس', vo.fixes());
     tap('.vo-w[data-i="2"]'); doc.getElementById('voWord').value = 'کانیگاس'; tap('[data-vo="save"]');
     ok('ویس: برگرداندن کلمه به شنیده‌شده، قاعده را برمی‌دارد', vo.fixes().length === 0, vo.fixes());
+    { const keep = st.segs; st.segs = [{ pcm: new W.Int16Array(0), lang: 'fa', words: words('بکاپ پی بی اس رو بگیر و پی بی ایس') }]; tap('[data-vo-lang="fa"]'); tap('.vo-w[data-i="1"]');
+      const inp = doc.getElementById('voWord'), off = !doc.getElementById('voLearn').checked; inp.value = 'pbs'; inp.dispatchEvent(new W.Event('input', { bubbles: true })); const on = doc.getElementById('voLearn').checked; tap('[data-vo="save"]');
+      ok('ویس: با زدن روی «پی» و نوشتن pbs، کل «پی بی اس» عوض و یاد گرفته می‌شود', off && on && P.wordsText(st.segs[0].words) === 'بکاپ pbs رو بگیر و pbs' && vo.fixes()[0].heard === 'پی بی اس', [P.wordsText(st.segs[0].words), vo.fixes()]);
+      W.localStorage.removeItem('mz2-voice-words'); st.segs = keep; tap('[data-vo-lang="fa"]'); }
     ok('ویس: روی صفحهٔ خانه دکمهٔ درج نیست، ثبت سریع هست', !box.querySelector('[data-vo="insert"]') && !!box.querySelector('[data-vo="quick"]'));
     tap('[data-vo="quick"]'); W.document.querySelector('#nbMini [data-nb-mini-close]').click();
     ok('ویس: انصراف از ثبت سریع متن را نگه می‌دارد', st.segs.length === 1 && vo.pending());
