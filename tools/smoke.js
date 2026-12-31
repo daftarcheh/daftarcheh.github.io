@@ -2164,6 +2164,11 @@ win.addEventListener('error', (e) => { bootError = e.message; });
       ok('ویس: کلید مخفف‌ها در تنظیمات', W.localStorage.getItem('mz2-voice-abbr') === '0'); W.localStorage.removeItem('mz2-voice-abbr');
       set.querySelector('[data-vo="forget"]').click();
       ok('ویس: و کلمه را برمی‌دارد', vo.fixes().length === 0);
+      const pair = (word, said) => { set.querySelector('.vo-new').value = word; set.querySelector('.vo-say').value = said; set.querySelector('[data-vo="add"]').click(); };
+      const heardAs = (t) => vo.pure.applyFixes(t.split(' ').map((x) => ({ text: x })), vo.fixes()).map((x) => x.text).join(' ');
+      pair('Kubernetes', 'کوبرنتیز'); pair('لاراول', 'Laravel');
+      ok('ویس: کلمهٔ انگلیسی با تلفظ فارسی‌اش، هر کدام در هر خانه', heardAs('با کوبرنتیز و لاراول‌ها') === 'با Kubernetes و Laravel‌ها', heardAs('با کوبرنتیز و لاراول‌ها'));
+      set.querySelector('[data-vo="forget"]').click(); set.querySelector('[data-vo="forget"]').click();
     }
     { // «امروز» after the editor was left open on it
       W.document.activeElement.blur(); W.mizkarNotebook.ui.open('n/d1.md'); await sleep(100);

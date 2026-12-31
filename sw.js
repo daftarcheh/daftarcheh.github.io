@@ -6,20 +6,38 @@
  */
 var CACHE = 'mizkar-2.83';   /* tools/build.py keeps this in step with version.json */
 var APP = 'app.js?v=' + CACHE.slice(7);
-var ASSETS = ['./', 'index.html', APP, 'vendor/mermaid.min.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+/* Beside the page and its code: big, and the same from release to release. ASSETS_V (tools/build.py) says when one has changed. */
+var ASSETS_V = 'c1f6dcf7d1c9';
+var ASSETS = ['vendor/mermaid.min.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 var SHARE_DB = 'mizkar', SHARE_STORE = 'meta', SHARE_KEY = 'inbox-share';
 
 self.addEventListener('install', function(event){
-  // cache:'reload' — past the browser's HTTP cache (Pages serves max-age=600), so a new release never stores an old file
   event.waitUntil(caches.open(CACHE).then(function(cache){
-    return cache.addAll(ASSETS.map(function(u){ return new Request(u, { cache: 'reload' }); })).then(function(){
-      // right after a release the server may still hand out an old file: then this install fails, and is tried again later
+    // cache:'reload' — past the browser's HTTP cache (Pages serves max-age=600), so a new release never stores an old file
+    return cache.addAll(['index.html', APP].map(function(u){ return new Request(u, { cache: 'reload' }); })).then(function(){
       return Promise.all(['index.html', APP].map(function(u){ return cache.match(u).then(function(r){ return r.text(); }); }));
     }).then(function(t){
+      // right after a release the server may still hand out an old file: then this install fails, and is tried again later
       if (t[0].indexOf(APP) < 0 || t[1].indexOf("APP_BUILD = '" + CACHE.slice(7) + "'") < 0) return caches.delete(CACHE).then(function(){ throw new Error('mixed release'); });
+      // on a slow line these must never hold a release back: what is missing is fetched when it is first used
+      return Promise.race([keepAssets(cache), new Promise(function(r){ setTimeout(r, 20000); })]);
     });
   }).then(function(){ return self.skipWaiting(); }));
 });
+
+/** The other files: from the last release's cache when they are the same, else from the network. */
+function keepAssets(cache){
+  return caches.match('assets-version').then(function(r){ return r ? r.text() : ''; }).then(function(v){
+    return Promise.all(ASSETS.map(function(u){
+      return (v === ASSETS_V ? caches.match(u) : Promise.resolve(null)).then(function(hit){
+        return hit || fetch(new Request(u, { cache: 'no-cache' }));
+      }).then(function(res){
+        if (!res.ok) throw new Error(res.status);
+        return cache.put(u, res);
+      }).then(function(){ return true; }, function(){ return false; });
+    }));
+  }).then(function(all){ if (all.every(Boolean)) return cache.put('assets-version', new Response(ASSETS_V)); }).catch(function(){});
+}
 
 self.addEventListener('activate', function(event){
   event.waitUntil(caches.keys().then(function(keys){

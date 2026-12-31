@@ -58,6 +58,10 @@ def main() -> int:
     sw = ROOT / 'sw.js'
     text = sw.read_text(encoding='utf-8')
     fixed = re.sub(r"var CACHE = 'mizkar-[^']*'", "var CACHE = 'mizkar-%s'" % rel, text, count=1)
+    import hashlib
+    names = re.findall(r"'([^']+)'", re.search(r'var ASSETS = \[(.*?)\];', fixed, re.S).group(1))
+    digest = hashlib.sha256(b''.join((ROOT / n).read_bytes() for n in names)).hexdigest()[:12]
+    fixed = re.sub(r"var ASSETS_V = '[^']*'", "var ASSETS_V = '%s'" % digest, fixed, count=1)
     if fixed != text:
         sw.write_text(fixed, encoding='utf-8')
         print('sw.js cache → mizkar-%s' % rel)

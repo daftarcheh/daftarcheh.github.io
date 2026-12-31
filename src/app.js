@@ -872,7 +872,7 @@ var APP_CSS = [
   'body.vo-on [data-action="voice"]{color:#dc2626 !important;}',
   'body.vo-on textarea#input{padding-bottom:140px !important;}',
   'body.vo-on .toast{bottom:112px;}',
-  '@media(max-width:760px){body.nb-nav-on:not(.ip-tint) .toast.has-action{bottom:calc(var(--nb-nav-h,0px) + 80px + env(safe-area-inset-bottom,0px));}body.vo-on .toast{bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 170px + env(safe-area-inset-bottom,0px)) !important;}}',
+  '@media(max-width:760px){body.nb-nav-on .toast{bottom:calc(var(--nb-nav-h,0px) + 80px + env(safe-area-inset-bottom,0px));}body.nb-nav-on:has(#work[data-view="editor"]) .toast{bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 58px + env(safe-area-inset-bottom,0px));}body.nb-nav-on:has(#work[data-view="editor"] .mdbar-all) .toast{bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 96px + env(safe-area-inset-bottom,0px));}body.vo-on .toast{bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 170px + env(safe-area-inset-bottom,0px)) !important;}}',
   '.vo-fixing [data-vo="rec"],.vo-fixing [data-vo="file"],.vo-fixing #voLang{display:none !important;}',
   '@media(max-width:760px){#voBar{left:8px;right:8px;transform:none;max-width:none;flex-wrap:wrap;gap:8px;bottom:calc(var(--nb-kb,0px) + var(--nb-nav-h,0px) + 56px + env(safe-area-inset-bottom,0px));}#voBar .vo-msg{flex:1 1 40%;}#voBar button{height:40px;}}',
   '@media print{#voFab,#voBar{display:none !important;}}',
@@ -882,7 +882,7 @@ var APP_CSS = [
   '.vo-row .nb-input{flex:1 1 9em;min-width:0;width:auto;margin:0;}',
   '#voiceModal .btn-primary,#voiceModal .btn-soft{height:40px;justify-content:center;}',
   '#voiceModal .vo-ic{width:40px;padding:0;}',
-  '@media(max-width:520px){.vo-row .btn-primary.vo-rec,.vo-row [data-vo="file"]{flex:1 1 0;}.vo-row #voLang{flex:1 1 100%;margin:0;}.vo-row #voLang>button{flex:1 1 0;}}',
+  '@media(max-width:520px){.vo-words .vo-row .nb-input{flex-basis:100%;}.vo-row .btn-primary.vo-rec,.vo-row [data-vo="file"]{flex:1 1 0;}.vo-row #voLang{flex:1 1 100%;margin:0;}.vo-row #voLang>button{flex:1 1 0;}}',
   '.vo-box button:disabled{opacity:.45;cursor:default;}',
   '.vo-rec.on{background:#dc2626;}',
   '.vo-row .seg{margin-inline-start:auto;}',
@@ -7630,6 +7630,28 @@ if (typeof document !== 'undefined'){
   }, true);
 
   /* --- Markdown toolbar: edits go through insertText so the browser's own Ctrl+Z undoes them --- */
+  /* The microphone does not count on the page being of this release: on a page from before it, its icons and its button are added. */
+  (function(){
+    var svg = document.querySelector('symbol[id^="i-"]'), bar = $('mdBar'), more = bar && bar.querySelector('.mdb-more'), NEW = {
+      mic: '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/>',
+      stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>', play: '<path d="M7 4.5v15l12-7.5z"/>'
+    };
+    if (svg) Object.keys(NEW).forEach(function(k){
+      if (document.getElementById('i-' + k)) return;
+      var s = document.createElementNS('http://www.w3.org/2000/svg', 'symbol');
+      s.id = 'i-' + k;
+      s.setAttribute('viewBox', '0 0 24 24');
+      s.innerHTML = NEW[k];
+      svg.parentNode.appendChild(s);
+    });
+    if (bar && !bar.querySelector('[data-action="voice"]')){
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'mdb mdb-pri'; b.dataset.action = 'voice'; b.title = 'ویس به متن';
+      b.setAttribute('aria-label', 'ویس به متن');
+      b.innerHTML = icon('mic');
+      bar.insertBefore(b, more || null);
+    }
+  })();
   var mdBar = $('mdBar'), tpGrid = $('tpGrid'), TP_ROWS = 6, TP_COLS = 8;
   function applyEdit(ed){
     if (!ed) return;
@@ -19602,7 +19624,7 @@ function nbCommitMessage(list){
   }
   function wordsHtml(){
     var list = loadFixes();
-    return '<div class="vo-row"><input class="nb-input vo-new" dir="auto" autocomplete="off" placeholder="اسم یا اصطلاح تازه، مثلاً دفترچه" aria-label="کلمهٔ تازه"><button type="button" class="btn-soft" data-vo="add">' + icon('plus') + 'افزودن</button></div>'
+    return '<div class="vo-row"><input class="nb-input vo-new" dir="auto" autocomplete="off" placeholder="کلمه، مثلاً Kubernetes" aria-label="کلمهٔ تازه"><input class="nb-input vo-say" dir="auto" autocomplete="off" placeholder="تلفظ (اختیاری)، مثلاً کوبرنتیز" aria-label="چطور گفته می‌شود"><button type="button" class="btn-soft" data-vo="add">' + icon('plus') + 'افزودن</button></div>'
       + (list.length ? '<ul>' + list.map(function(f, i){
         return '<li><span>' + (f.from ? '<s>' + escapeHtml(f.heard || f.from) + '</s> ← ' : '') + '<b>' + escapeHtml(f.to) + '</b></span><button type="button" class="ib sm" data-vo="forget" data-i="' + i + '" aria-label="برداشتن">' + icon('x') + '</button></li>';
       }).join('') + '</ul>' : '<p class="vo-soft">هنوز کلمه‌ای نیست. هر کلمه‌ای که بعد از نوشتن با صدا درست کنی اینجا می‌آید.</p>')
@@ -19621,8 +19643,8 @@ function nbCommitMessage(list){
     return true;
   }
   function onWordsKey(e){
-    if (e.key !== 'Enter' || e.isComposing || !e.target.classList.contains('vo-new')) return;
-    e.preventDefault(); addWord(e.target);
+    if (e.key !== 'Enter' || e.isComposing || !e.target.matches('.vo-new, .vo-say')) return;
+    e.preventDefault(); addWord(e.target.closest('.vo-words').querySelector('.vo-new'));
   }
   /** «ویس و کلمه‌های من» in the settings page. */
   var setBox = null;
@@ -19634,7 +19656,7 @@ function nbCommitMessage(list){
       + [['abbr', 'مخفف‌های رایج به انگلیسی', '«وی پی ان» می‌شود VPN، «ای پی آی‌ها» می‌شود API‌ها'], ['tidy', 'مکث‌ها نوشته نشود', '«اوم» و کلمه‌ای که وسط فکر کردن دو بار گفته شده («من من»)']].map(function(o){
           return '<label class="sw"><input type="checkbox" data-vo-opt="' + o[0] + '"' + (option(o[0]) ? ' checked' : '') + '><span class="sw-ui"></span><span><b>' + o[1] + '</b><small>' + o[2] + '</small></span></label>';
         }).join('')
-      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان. مخفف انگلیسی را هم همین‌طور: اگر CRI را اضافه کنی، «سی آر آی» را CRI می‌نویسد.</p><div class="vo-words"></div>';
+      + '<h5>کلمه‌های من</h5><p class="nb-mini-text">اسم آدم‌ها، شرکت‌ها و اصطلاح‌هایی که می‌گویی را اینجا بنویس تا ویس درست بنویسدشان. مخفف انگلیسی را هم همین‌طور: اگر CRI را اضافه کنی، «سی آر آی» را CRI می‌نویسد. برای بقیهٔ کلمه‌های انگلیسی، تلفظ فارسی‌اش را هم در خانهٔ دوم بنویس.</p><div class="vo-words"></div>';
     setBox.addEventListener('click', function(e){
       var lang = e.target.closest('[data-vo-lang]');
       if (lang && !V.phase){
@@ -19724,9 +19746,10 @@ function nbCommitMessage(list){
     toast('متن آنجا بعداً عوض شده؛ خود یادداشت دست نخورد', 'x');
   }
   function addWord(input){
-    var host = input.closest('.vo-words'), v = input.value.trim();
-    if (!parts(v).core) return;
-    learn('', v);
+    var host = input.closest('.vo-words'), v = input.value.trim(), said = host.querySelector('.vo-say').value.trim();
+    if (!parts(v).core){ input.focus(); return; }
+    if (/[A-Za-z]/.test(said) && !/[A-Za-z]/.test(v)){ var t = said; said = v; v = t; }      // the two boxes filled the other way round
+    learn(wordKey(said) === wordKey(v) ? '' : said, v);
     drawWords();
     host.querySelector('.vo-new').focus();
   }
