@@ -17694,7 +17694,7 @@ function nbCommitMessage(list){
     var tagged = el && el.closest && el.closest('[data-sl]');
     if (tagged && zoomWrap.contains(tagged)){
       var base = +tagged.getAttribute('data-sl'), tr = el.closest('tr'), pp = el.closest('p');
-      if (tr && tagged.contains(tr)){ var ri = Array.prototype.indexOf.call(tagged.querySelectorAll('tr'), tr); return ri > 0 ? base + ri + 1 : base; }
+      if (tr && tagged.contains(tr)){ var ri = tr.dataset.i ? +tr.dataset.i + 1 : Array.prototype.indexOf.call(tagged.querySelectorAll('tr'), tr); return ri > 0 ? base + ri + 1 : base; }
       if (tagged.classList.contains('para') && pp){ var pi = Array.prototype.indexOf.call(tagged.children, pp); if (pi > 0) return base + pi; }
       if (tagged.tagName === 'PRE') return base + 1;
       return base;
@@ -17882,28 +17882,50 @@ function nbCommitMessage(list){
     var block = spot.block;
     if (!block.isConnected) return null;
     var lines = ta.value.split('\n'), line = Math.max(0, Math.min(ipLineOf(block), lines.length - 1)), word = '', nth = 0;
+    // the lines of a quote or a callout have no number of their own: the word is looked for in all of them
+    var quote = block.closest('blockquote, .callout'), last = line, whole = block;
+    while (quote && quote.parentElement && quote.parentElement.closest('blockquote, .callout')) quote = quote.parentElement.closest('blockquote, .callout');
+    if (quote){
+      if (!/^\s*>/.test(lines[line])) return null;
+      while (/^\s*>/.test(lines[last + 1] || '')) last++;
+      whole = quote;
+    }
     if (spot.node && spot.node.nodeType === 3 && block.contains(spot.node)){
       var r = document.createRange();
-      r.setStart(block, 0); r.setEnd(spot.node, Math.min(spot.off, spot.node.length));
+      r.setStart(whole, 0); r.setEnd(spot.node, Math.min(spot.off, spot.node.length));
       var before = r.toString();
-      if (block.tagName === 'PRE'){
-        line = Math.min(lines.length - 1, line + before.split('\n').length - 1);
+      if (quote){                                                          // its lines do not run into each other
+        var walk = document.createTreeWalker(whole, NodeFilter.SHOW_TEXT), n, home = null;
+        before = '';
+        while ((n = walk.nextNode())){
+          var own = n.parentElement.closest(IP_BLOCKS);
+          if (own !== home){ before += '\n'; home = own; }
+          before += n === spot.node ? n.data.slice(0, spot.off) : n.data;
+          if (n === spot.node) break;
+        }
+      }
+      if (block.tagName === 'PRE' && !quote){
+        line = last = Math.min(lines.length - 1, line + before.split('\n').length - 1);
         before = before.slice(before.lastIndexOf('\n') + 1);
       }
       var rest = /^[\p{L}\p{N}\u200c]*/u.exec(spot.node.data.slice(spot.off))[0], words = (before + rest).match(IP_WORD) || [];
       word = ipNorm(words[words.length - 1] || '');
       nth = words.filter(function(w){ return ipNorm(w) === word; }).length;
     }
-    var row = lines[line], cell = block.closest('td, th');
+    var row = lines.slice(line, last + 1).join('\n'), cell = quote ? null : block.closest('td, th');
     var b = cell ? ipCellBounds(row, cell.cellIndex) : [0, row.length], part = row.slice(b[0], b[1]);
     var at = part.replace(/\s+$/, '').length, m, seen = 0;
+    // what is not shown on the page is not counted: an address, the target of a link with a label, the kind of a callout
+    var seenPart = part.replace(/\]\([^)]*\)|\[\[[^\]|]*\|(?=[^\]]*\]\])|\[![^\]\n]*\]/g, function(s){ return ' '.repeat(s.length); });
+    if (quote) at = -1;
     IP_WORD.lastIndex = 0;
-    while (word && (m = IP_WORD.exec(part))) if (ipNorm(m[0]) === word && ++seen === nth){ at = m.index + m[0].length; break; }
+    while (word && (m = IP_WORD.exec(seenPart))) if (ipNorm(m[0]) === word && ++seen === nth){ at = m.index + m[0].length; break; }
+    if (at < 0) return null;
     part.replace(/!?\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|`[^`]+`/g, function(s, i){ if (i < at && at < i + s.length) at = i + s.length; return s; });
     at += /^[*_~]*/.exec(part.slice(at))[0].length;
     var pos = b[0] + at;
     for (var i = 0; i < line; i++) pos += lines[i].length + 1;
-    return { pos: pos, top: block.getBoundingClientRect().top };
+    return { pos: pos, top: block.getClientRects().length ? block.getBoundingClientRect().top : undefined };
   }
   /** The source, with the caret at `pos` (kept at the height it was read at). Without `focus` no keyboard comes up. */
   function ipOpenAt(pos, top, focus){
@@ -17956,6 +17978,7 @@ function nbCommitMessage(list){
       catch (err2) {}
     }
     if (state.view === 'preview') ipEditTempAt(block, el, block ? block.getBoundingClientRect().top : e.clientY);
+    if (state.view !== 'preview') window.mizkarVoice.caret();
   }
   document.addEventListener('dblclick', ipDblOpen, true);
   // ticking ☐ while reading: the n-th task box is the n-th checkbox line of the source (fences skipped)
@@ -18907,6 +18930,7 @@ function nbCommitMessage(list){
     return 'میکروفون باز نشد: ' + (err && err.message || err);
   }
   /** `at`: the place in the text to write at (dictation); without it the recording belongs to the window. */
+  var recId = 0;
   function startRec(at){
     if (V.phase) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode){
@@ -18914,9 +18938,9 @@ function nbCommitMessage(list){
       return;
     }
     V.phase = 'mic'; V.err = ''; V.sel = null;
-    var rec = V.rec = { chunks: [], n: 0, peak: 0, level: 0, sent: 0, waiting: false, words: [], open: [], raw: true, lang: V.lang, at: at || null };
+    var rec = V.rec = { chunks: [], n: 0, peak: 0, level: 0, sent: 0, waiting: false, words: [], open: [], raw: true, lang: V.lang, at: at || null, id: ++recId };
     draw();
-    engine(rec.lang).catch(function(err){ if (V.rec === rec){ V.err = errText(err); draw(); } });       // the download runs beside the recording
+    engine(rec.lang).catch(function(err){ if (V.rec === rec && !V.eng){ V.err = errText(err); draw(); } });       // the download runs beside the recording
     function onPcm(a){
       if (V.rec !== rec) return;
       var sum = 0;
@@ -18957,7 +18981,7 @@ function nbCommitMessage(list){
     var part = joinPcm(rec.chunks.slice(rec.sent, rec.sent + 50));
     rec.sent = Math.min(rec.chunks.length, rec.sent + 50);
     rec.waiting = true;
-    V.worker.postMessage({ type: 'audio', pcm: part }, [part.buffer]);
+    V.worker.postMessage({ type: 'audio', id: rec.id, pcm: part }, [part.buffer]);
   }
   function joinPcm(chunks){
     var n = chunks.reduce(function(s, c){ return s + c.length; }, 0), a = new Int16Array(n), at = 0;
@@ -18998,7 +19022,7 @@ function nbCommitMessage(list){
   function onWorker(m){
     if (m.type === 'live'){
       var rec = V.rec;
-      if (!rec || V.live !== rec) return;
+      if (!rec || V.live !== rec || m.id !== rec.id) return;             // a late answer about the one before
       rec.waiting = false;
       m.ev.forEach(function(e){
         if (e.type === 'commit'){ rec.words = rec.words.concat(e.words); rec.open = []; }
@@ -19067,7 +19091,11 @@ function nbCommitMessage(list){
   var spot = { kind: '', tab: '' }, liveTimer = 0, waitTimer = 0, strip = null, asked = '';
   function answered(){ if (asked && toastEl.innerHTML === asked) toastEl.classList.remove('show'); asked = ''; }      // «اول جایی از متن بزن» goes once a place is chosen
   function sawCaret(){ var t = currentTab(); spot = { kind: 'ta', tab: t ? t.id : '' }; answered(); }
-  ['focus', 'click', 'keyup'].forEach(function(n){ ta.addEventListener(n, sawCaret); });
+  // only what the user did: «ویرایش» also focuses the text, with the caret at its very start
+  ['click', 'keydown', 'paste'].forEach(function(n){ ta.addEventListener(n, sawCaret); });
+  ta.addEventListener('input', function(){
+    [V.rec && V.rec.at, V.inl && V.inl.at, V.last && V.last.at, spot.said].forEach(function(at){ if (at && sameTab(at)) track(at); });      // change by change: two edits at once cannot be told apart
+  });
   zoomWrap.addEventListener('click', function(e){
     var t = currentTab(), s = window.ipSpot(e);
     if (t && s){ spot = { kind: 'page', tab: t.id, at: s }; answered(); }
@@ -19076,8 +19104,11 @@ function nbCommitMessage(list){
   /** Where the user put the caret in the page in front: in the source, or by pressing on a word of the page being read. */
   function caretPlace(){
     var t = currentTab(), typing = state.view !== 'preview' || document.body.classList.contains('drawer-open');
-    if (typing && (document.activeElement === ta || (spot.kind === 'ta' && spot.tab === t.id))) return { pos: ta.selectionEnd, seen: true };
-    return state.view !== 'editor' && spot.kind === 'page' && spot.tab === t.id ? window.ipPlace(spot.at) : null;
+    if (spot.tab !== t.id) return null;
+    if (spot.kind === 'page') return window.ipPlace(spot.at);
+    if (!typing) return null;
+    if (spot.kind === 'said') return sameTab(spot.said) && track(spot.said) ? { pos: spot.said.to, seen: document.activeElement === ta } : null;     // goes on where it stopped
+    return { pos: ta.selectionEnd, seen: true };
   }
   /** The microphone button: starts writing at the caret, and ends it. */
   function dictate(){
@@ -19099,7 +19130,9 @@ function nbCommitMessage(list){
     var phone = window.innerWidth <= 760;
     if (!p.seen) window.ipOpenAt(p.pos, p.top, !phone);                   // on a phone no keyboard: it would cover what is being written
     look();
-    startRec({ tab: currentTab().id, nb: currentTab().nb || '', from: p.pos, to: p.pos, was: ta.value, since: 0, heard: 0, end: !!p.end, follow: true });
+    var at = { tab: currentTab().id, nb: currentTab().nb || '', from: p.pos, to: p.pos, was: ta.value, since: 0, heard: 0, end: !!p.end, follow: true };
+    spot = { kind: 'said', tab: at.tab, said: at };
+    startRec(at);
   }
   /** Finds our part again after changes that are not ours; false: it was edited, and is the user's from now on. */
   function track(at){
@@ -19178,12 +19211,12 @@ function nbCommitMessage(list){
     draw();
   }
   /** Its page is gone (or the engine failed): nothing that was said is lost, it waits in the window. */
-  function toWindow(seg){
+  function toWindow(seg, asked){
     V.inl = null;
     delete seg.at;
     V.segs.push(seg);
     draw();
-    toast(seg.words ? 'آن صفحه بسته شد؛ متن ویس در پنجرهٔ ویس ماند' : 'ضبط در پنجرهٔ ویس ماند', 'mic', { label: 'دیدن', icon: 'eye', run: function(){ open(); } }, 9000);
+    toast(seg.words ? (asked ? '' : 'آن صفحه بسته شد؛ ') + 'متن کامل در پنجرهٔ ویس ماند' : 'ضبط در پنجرهٔ ویس ماند', 'mic', { label: 'دیدن', icon: 'eye', run: function(){ open(); } }, 9000);
   }
   function cancel(){
     var rec = V.rec, at = rec.at;
@@ -19197,12 +19230,13 @@ function nbCommitMessage(list){
     var seg = { pcm: joinPcm(rec.chunks), lang: rec.lang, words: null, at: at };
     toast('پاک شد', 'trash', { label: 'بازگشت', run: function(){ if (!V.phase && !V.inl){ V.inl = seg; write(seg); } } }, 8000);
   }
-  /** «بستن» while the text is being written, or after an error: the live text stays; without one the recording is kept. */
+  /** «بستن» while the text is being written, or after an error: the live text stays, and the recording waits in the window. */
   function letGo(){
     var seg = V.inl;
     V.job++; V.phase = ''; V.err = '';
-    stopEngine();
-    if (seg.at.to > seg.at.from){ V.inl = null; draw(); } else toWindow(seg);
+    clearTimeout(waitTimer);
+    if (!seg.words) stopEngine();
+    toWindow(seg, true);
   }
   /** The other language, from the first word: the same recording goes to the other model. */
   function otherLang(){
@@ -19210,11 +19244,11 @@ function nbCommitMessage(list){
     if (!rec || !rec.at) return;
     V.lang = rec.lang = rec.lang === 'fa' ? 'en' : 'fa';
     storeSet(LANG_KEY, V.lang);
-    rec.sent = 0; rec.waiting = false; rec.words = []; rec.open = [];
+    rec.id = ++recId; rec.sent = 0; rec.waiting = false; rec.words = []; rec.open = [];
     rec.at.heard = rec.at.since;
     V.live = null; V.err = '';
     look();
-    engine(rec.lang).catch(function(err){ if (V.rec === rec){ V.err = errText(err); draw(); } });
+    engine(rec.lang).catch(function(err){ if (V.rec === rec && !V.eng){ V.err = errText(err); draw(); } });
     draw();
   }
   function drawStrip(){
@@ -19595,6 +19629,7 @@ function nbCommitMessage(list){
     /** Something said is not in a note yet: the page must not reload itself. */
     pending: function(){ return !!V.phase || V.segs.length > 0 || !!V.inl; },
     open: function(){ open(); }, dictate: dictate, settings: settings,
+    caret: sawCaret,
     /** Another tab came in front: the caret of the last one says nothing about it. */
     switched: function(){ spot = { kind: '', tab: '' }; },
     close: close, shown: function(){ return !!box && !box.hidden; }, state: function(){ return V; },
