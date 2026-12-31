@@ -18627,6 +18627,8 @@ function nbCommitMessage(list){
     if (!/^[A-Za-z]+$/.test(text) || text.length < least || text.length > 6) return null;
     return new RegExp('^' + text.toLowerCase().split('').map(function(c){ return '(?:' + LETTERS[c] + '|' + c + ')'; }).join('') + '$');
   }
+  /* What Persian adds to the end of a word: «پی‌بی‌اس‌ها», «پی بی اس هاشون»; the short ones only after a half space. */
+  var ENDING = /^([\s\S]*[^\s\u200c])(?:([\u200c ]*)(ها(?:ی|یی|یم|یت|یش|م|ت|ش|مون|تون|شون|یمان|یتان|یشان)?)|(\u200c)(ای|ی|ام|ات|اش|م|ت|ش|مون|تون|شون|مان|تان|شان|رو|را))$/;
   function squeeze(key){ return key.replace(/ /g, ''); }
   /** The remembered corrections on what was heard; the longest one wins («پارکس اورک» before «پارکس»). */
   function applyFixes(words, fixes){
@@ -18641,17 +18643,29 @@ function nbCommitMessage(list){
       if (n > 1 || /[A-Za-z]/.test(f.to)){ loose['k' + squeeze(f.from)] = f.to; if (f.from.length > 3) n = Math.max(n, 4); }
       most = Math.max(most, n);
     });
-    function known(key){
+    most += most ? 1 : 0;                                                  // «ها» can be a word of its own
+    function look(key){
       var one = squeeze(key), to = map['k' + key];
       if (to === undefined) to = loose['k' + one];
       if (to === undefined && (key !== one || !/^[a-z]+$/.test(one))) letters.some(function(l){ if (l.by.test(one)) to = l.to; return to !== undefined; });
       return to;
     }
+    function byLetters(key){ return letters.some(function(l){ return l.by.test(squeeze(key)); }); }
+    function known(raw){
+      var key = wordKey(raw), to = look(key);
+      if (to !== undefined) return to;
+      if (/^آ/.test(key) && byLetters(key.slice(1))) return look(key.slice(1));      // the «آ…» of thinking, stuck to the word
+      var m = ENDING.exec(parts(raw).core), stem = m && wordKey(m[1]);
+      if (!m || (m[3] && !m[2] && !byLetters(stem))) return undefined;     // «تنها» is not «تن» + «ها»
+      if (/^آ/.test(stem) && byLetters(stem.slice(1))) stem = stem.slice(1);
+      to = look(stem);
+      return to === undefined ? to : /^(رو|را)$/.test(m[4] ? m[5] : '') ? to + ' ' + m[5] : to + '\u200c' + (m[3] || m[5]);
+    }
     for (var i = 0; i < words.length; i++){
       for (var n = Math.min(most, words.length - i); n > 0; n--){
         var run = words.slice(i, i + n);
         if (run.some(function(w, k){ var p = parts(w.text); return isBreak(w) || !p.core || (k && p.pre) || (k < n - 1 && p.post); })) continue;   // not across a stop
-        var to = known(wordKey(run.map(function(w){ return w.text; }).join(' ')));
+        var to = known(run.map(function(w){ return w.text; }).join(' '));
         if (to === undefined) continue;
         var a = parts(run[0].text), z = parts(run[n - 1].text), text = a.pre + to + z.post;
         if (text !== wordsText(run)) words = mergeWords(words, i, i + n - 1, text, true);
@@ -18678,6 +18692,8 @@ function nbCommitMessage(list){
   function saveFixes(list){ storeSet(FIX_KEY, JSON.stringify(list.slice(0, FIX_MAX))); }
   /** «heard» is written «to» from now on; without «heard» it is just a word to expect. The same as heard: the rule goes. */
   function learn(heard, to){
+    var a = ENDING.exec(parts(heard).core), b = ENDING.exec(parts(to).core);
+    if (a && b && a[3] && a[3] === b[3]){ heard = a[1]; to = b[1]; }          // «پی‌بی‌اس‌ها» → «PBSها»: the word itself is what is learned
     var from = wordKey(heard), core = parts(to).core;
     var list = loadFixes().filter(function(f){ return from ? f.from !== from : f.from || f.to !== core; });
     if (core && core !== parts(heard).core) list.unshift(from ? { from: from, heard: parts(heard).core, to: core } : { to: core });
