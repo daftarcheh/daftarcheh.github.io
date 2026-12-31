@@ -88,6 +88,7 @@ self.addEventListener('fetch', function(event){
   if (/\/version\.json$/.test(new URL(request.url).pathname)) return;
   // the speech engine keeps its own copy, in a cache that outlives releases (see «ویس به متن» in app.js)
   if (/\/vendor\/voice\//.test(new URL(request.url).pathname)) return;
+  if (request.cache === 'no-store') return;                                 // the app fetching a new release by itself
   if (request.mode === 'navigate'){
     event.respondWith(navigationPage());
     return;
@@ -106,13 +107,19 @@ self.addEventListener('fetch', function(event){
 /** This release is here, whole: open pages are told (they reload at a quiet moment). */
 function notifyFsUpdate(){
   return self.clients.matchAll({ type: 'window' }).then(function(list){
-    list.forEach(function(c){ try { c.postMessage({ type: 'fs-update', installed: true }); } catch(e){} });
+    list.forEach(function(c){ try { c.postMessage({ type: 'fs-update', installed: true, release: CACHE.slice(7) }); } catch(e){} });
   });
 }
 
 /** The page of this release; from the network only when the browser has thrown the cache away. */
 function navigationPage(){
   return caches.open(CACHE).then(function(cache){
-    return cache.match('index.html').then(function(cached){ return cached || fetch('index.html', { cache: 'no-cache' }); });
+    return cache.match('index.html').then(function(cached){
+      return cached || fetch('index.html', { cache: 'no-cache' }).then(function(res){
+        if (!res.ok) return res;
+        // kept again only when it is this release's own page
+        return res.clone().text().then(function(t){ return t.indexOf(APP) < 0 ? null : cache.put('index.html', res.clone()); }).catch(function(){}).then(function(){ return res; });
+      });
+    });
   });
 }

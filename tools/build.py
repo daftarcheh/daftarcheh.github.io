@@ -35,6 +35,12 @@ def main() -> int:
         if not DST.exists() or SRC.read_bytes() != DST.read_bytes():
             print('OUT OF SYNC: src/app.js != app.js')
             return 2
+        import json
+        rel = json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))['release']
+        for path, mark in ((DST, "APP_BUILD = '%s'"), (SHELL_DST, 'app.js?v=%s"'), (ROOT / 'sw.js', "'mizkar-%s'")):
+            if mark % rel not in path.read_text(encoding='utf-8'):
+                print('OUT OF SYNC: %s is not of release %s' % (path.name, rel))
+                return 2
         print('ok: src/app.js matches app.js')
         return 0
     # one version in every file: a page and a code of two releases must be able to tell (see APP_BUILD in src/app.js)

@@ -8104,7 +8104,7 @@ if (typeof document !== 'undefined'){
     var bust = Date.now();
     // nudge the worker so a new sw.js can install; version.json itself bypasses the SW
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistration){
-      navigator.serviceWorker.getRegistration().then(function(reg){ if (reg) reg.update(); }).catch(function(){});
+      navigator.serviceWorker.getRegistration().then(function(reg){ return reg && reg.update(); }).catch(function(){});
     }
     fetch('version.json?t=' + bust, { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : Promise.reject(new Error(r.status)); }).then(function(v){
       upd.remote = updRemoteOf(v);
@@ -8129,7 +8129,7 @@ if (typeof document !== 'undefined'){
    * later → the moment the app goes to the background, so the next time it is opened it is the new version.
    * Tabs, texts and the notebook all live in storage, so a reload loses nothing.
    */
-  var updOpenedAt = Date.now(), updQueued = false;
+  var updOpenedAt = Date.now(), updQueued = false, updMixed = 0;
   function updBusy(){
     return document.activeElement === ta || !!document.querySelector('.modal:not([hidden]), #nbMenu:not([hidden])') || window.mizkarVoice.pending();
   }
@@ -8167,49 +8167,68 @@ if (typeof document !== 'undefined'){
     saveState();
     setTimeout(function(){ location.reload(); }, 300);
   }
-  /** Drop offline caches + worker, then hard-reload so index.html and app.js both refresh (tabs/texts stay in storage). */
+  /** Runs when a reload cannot take anything away: no dialog open, nothing being said or typed. */
+  function whenFree(run){
+    if (!document.querySelector('.modal:not([hidden]), #nbMenu:not([hidden])') && !window.mizkarVoice.pending() && (document.hidden || document.activeElement !== ta)) run();
+    else setTimeout(function(){ whenFree(run); }, 700);
+  }
+  /**
+   * Fetches the newest release and puts it in place of the saved one, then reloads. Nothing saved is dropped before all of the
+   * new one is here and is of one version, so a line that breaks half way leaves the app as it was, offline too.
+   */
   function applyUpdate(){
-    storeSet('fs2-upd-from', APP_VERSION || '?');
     storeSet('fs2-upd-tried', (upd.remote || 'fs-update') + '|' + Date.now());
-    try { if (window.nbFlush) window.nbFlush(); } catch(e){}
     upd.state = 'downloading';
     drawUpd();
-    saveState();
-    var bust = Date.now();
-    function get(path){ return fetch(path + (path.indexOf('?') >= 0 ? '&' : '?') + 'v=' + bust, { cache: 'no-store' }); }
-    Promise.all([get('index.html'), get('app.js'), get('sw.js'), get('version.json')]).then(function(rs){
-      if (rs.some(function(r){ return !r.ok; })) throw new Error('bad');
-      var wipe = window.caches
-        ? caches.keys().then(function(keys){
-          return Promise.all(keys.filter(function(k){ return /^mizkar-/.test(k) || /^mzbeta2?-/.test(k); }).map(function(k){ return caches.delete(k); }));
-        })
-        : Promise.resolve();
-      var dropSw = (navigator.serviceWorker && navigator.serviceWorker.getRegistration)
-        ? navigator.serviceWorker.getRegistration().then(function(reg){ return reg ? reg.unregister() : null; })
-        : Promise.resolve();
-      return Promise.all([wipe, dropSw]);
+    var bust = Date.now(), rel = '', page = '', code = '';
+    function get(path){ return fetch(path + '?v=' + bust, { cache: 'no-store' }).then(function(r){ if (!r.ok) throw new Error(r.status); return r.text(); }); }
+    Promise.all([get('version.json'), get('index.html')]).then(function(t){
+      rel = updRemoteOf(JSON.parse(t[0])); page = t[1];
+      if (page.indexOf('app.js?v=' + rel + '"') < 0) throw new Error('mixed');
+      return get('app.js');
+    }).then(function(t){
+      code = t;
+      if (code.indexOf("APP_BUILD = '" + rel + "'") < 0) throw new Error('mixed');
+      if (!window.caches) return;
+      return caches.keys().then(function(keys){
+        // whichever worker is in charge, from whatever release, now serves this page with this code
+        return Promise.all(keys.filter(function(k){ return /^mizkar-/.test(k); }).map(function(k){
+          return caches.open(k).then(function(cache){
+            function put(name, text, type){ return cache.put(name, new Response(text, { headers: { 'content-type': type + '; charset=utf-8' } })); }
+            return put('app.js?v=' + rel, code, 'text/javascript').then(function(){ return put('app.js', code, 'text/javascript'); })
+              .then(function(){ return put('./', page, 'text/html'); }).then(function(){ return put('index.html', page, 'text/html'); });
+          });
+        }));
+      });
     }).then(function(){
       upd.state = 'ready';
       drawUpd();
-      toast('نسخهٔ جدید دریافت شد — صفحه تازه می‌شود…', 'check');
-      setTimeout(function(){
-        var u = new URL(location.href);
-        u.searchParams.set('_mz', String(bust));
-        location.replace(u.href);
-      }, 400);
-    }).catch(function(){
+      whenFree(function(){
+        storeSet('fs2-upd-from', APP_VERSION || '?');
+        toast('نسخهٔ جدید دریافت شد — صفحه تازه می‌شود…', 'check');
+        try { if (window.nbFlush) window.nbFlush(); } catch(e){}
+        saveState();
+        setTimeout(function(){
+          var u = new URL(location.href);
+          u.searchParams.set('_mz', String(bust));
+          location.replace(u.href);
+        }, 400);
+      });
+    }).catch(function(e){
+      updQueued = false;                                                   // the next check may try again
       upd.state = 'error';
-      upd.error = 'دریافت نسخهٔ جدید ممکن نشد؛ دوباره امتحان کن.';
+      upd.error = e && e.message === 'mixed' ? 'نسخهٔ جدید هنوز کامل روی سرور ننشسته؛ چند دقیقهٔ دیگر خودش دوباره امتحان می‌کند.' : 'دریافت نسخهٔ جدید ممکن نشد؛ دوباره امتحان کن.';
       drawUpd();
+      if (updMixed && updMixed++ < 10) setTimeout(applyUpdate, 60000);
     });
   }
   drawUpd();
   // the page is of one release and this code of another (an older worker mixed them on a slow line): buttons and icons are
-  // missing, so everything is fetched anew, before anything is begun
+  // missing, so everything is fetched anew. Where nothing can be stored, `_mz` in the address says it was done already
   if (APP_VERSION && APP_BUILD !== APP_VERSION && /^https?:$/.test(location.protocol)
     && Date.now() - (+storeGet('fs2-upd-mixed') || 0) > 2 * 60000){
     storeSet('fs2-upd-mixed', String(Date.now()));
-    setTimeout(applyUpdate, 0);
+    if (storeGet('fs2-upd-mixed') || !/[?&]_mz=/.test(location.search)){ updMixed = 1; setTimeout(applyUpdate, 0); }
   }
   if (/^https?:$/.test(location.protocol)){
     setTimeout(function(){ checkUpdate(false); }, 4000);
@@ -8230,8 +8249,10 @@ if (typeof document !== 'undefined'){
       // the worker serves the saved copy at once and fetches the new one; when it changed, offer a reload
       navigator.serviceWorker.addEventListener('message', function(e){
         if (e.data && e.data.type === 'fs-update'){
+          if (!e.data.installed){ checkUpdate(false); return; }                    // a worker from before 2.83 says this at every opening
+          if (e.data.release === APP_VERSION) return;                              // this page is of it already
           upd.state = 'ready';
-          upd.installed = !!e.data.installed;
+          upd.installed = true;
           drawUpd();
           updAuto();                                    // the new copy is here: it takes over by itself
         }
